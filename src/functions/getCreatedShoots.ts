@@ -1,17 +1,10 @@
+import { shoots } from "@/db/schema";
 import { formatResponseArray } from "@/helpers/formatResponse";
-import { connectMongoose } from "@/lib/mongoose";
-import { ShootDenormalized } from "@/models/mongoose";
-import { Types } from "mongoose";
+import type { IShootDenormalized } from "@/models";
+import { eq } from "drizzle-orm";
+import { readShoots } from "./shootData";
 
 export const getCreatedShoots = async (userId: string) => {
-  await connectMongoose();
-
-  const shoots = await ShootDenormalized.find({
-    createdBy: new Types.ObjectId(userId),
-  })
-    .sort({ createdAt: -1 })
-    .populate({ path: "participants.user", select: "name" })
-    .lean();
-
-  return formatResponseArray(shoots);
+  const createdShoots = await readShoots(eq(shoots.createdBy, userId));
+  return formatResponseArray<IShootDenormalized>(createdShoots);
 };

@@ -3,7 +3,6 @@
 import { getPegColorHex, getPegColorLabel } from "@/constants";
 import { useShootContext } from "@/contexts/ShootContext";
 import { ShootParticipant } from "@/models";
-import { Check } from "lucide-react";
 
 type ParticipantSelectorProps = {
   currentStation: number;

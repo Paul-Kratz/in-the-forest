@@ -18,21 +18,9 @@ jest.mock("@/components/pages/ShootPage", () => ({
   ),
 }));
 
-const mockRedirect = jest.fn((url: string) => {
-  throw new Error(`redirect:${url}`);
-});
-
-jest.mock("next/navigation", () => ({
-  redirect: (url: string) => mockRedirect(url),
-}));
-
 import ShootSession from "./page";
 
 describe("/shoot/[shootId]/[roundNumber]", () => {
-  beforeEach(() => {
-    mockRedirect.mockClear();
-  });
-
   it("renders a shoot using the route shoot id", async () => {
     const result = await ShootSession({
       params: Promise.resolve({ shootId: "shoot-123", roundNumber: "3" }),
@@ -43,13 +31,13 @@ describe("/shoot/[shootId]/[roundNumber]", () => {
     expect(result.props.currentStation).toBe(3);
   });
 
-  it("redirects invalid stations to the first station for the route shoot", async () => {
-    await expect(
-      ShootSession({
-        params: Promise.resolve({ shootId: "shoot-123", roundNumber: "99" }),
-      }),
-    ).rejects.toThrow("redirect:/shoot/shoot-123/1");
-
-    expect(mockRedirect).toHaveBeenCalledWith("/shoot/shoot-123/1");
-  });
+  it.each(["NaN", "wat", "1.5", "-1", "0", "01", "9007199254740993"])(
+    "marks non-canonical or unsafe station %s as invalid",
+    async (roundNumber) => {
+      const result = await ShootSession({
+        params: Promise.resolve({ shootId: "shoot-123", roundNumber }),
+      });
+      expect(result.props.currentStation).toBe(0);
+    },
+  );
 });

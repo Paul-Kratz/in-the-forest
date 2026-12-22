@@ -9,8 +9,8 @@ const mockSave = jest.fn();
 jest.mock("@/hooks/queries", () => ({ useUpdateShoot: () => ({ mutateAsync: mockSave }) }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 const Preference = () => <p>{useShootContext().showScores ? "Totals visible" : "Totals hidden"}</p>;
-const openMenu = () => {
-  render(<Theme><ShootProvider><OptionsDropdown shoot={Shoot.from(createTestShootData(), "user-1")} /><Preference /></ShootProvider></Theme>);
+const openMenu = (disableExit = false) => {
+  render(<Theme><ShootProvider><OptionsDropdown shoot={Shoot.from(createTestShootData(), "user-1")} disableExit={disableExit} /><Preference /></ShootProvider></Theme>);
   fireEvent.keyDown(screen.getByRole("button", { name: "Shoot options" }), { key: "Enter" });
 };
 beforeAll(() => {
@@ -27,6 +27,14 @@ it("uses a menu checkbox to reveal totals without closing the menu", () => {
   expect(screen.getByText("Totals visible")).toBeInTheDocument();
   expect(item).toHaveAttribute("aria-checked", "true");
   expect(screen.getByRole("menu")).toBeInTheDocument();
+});
+
+it("blocks exit while a score is saving", () => {
+  openMenu(true);
+  const exit = screen.getByRole("menuitem", { name: "Exit shoot" });
+  expect(exit).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(exit);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("opens the exit dialog and returns focus to options on cancel without saving", async () => {

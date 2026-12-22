@@ -62,11 +62,11 @@ export async function POST(request: NextRequest) {
     const isValidationError = CREATE_SHOOT_VALIDATION_ERRORS.has(errorMessage);
 
     if (!isValidationError) {
-      console.error("Error creating shoot:", error);
+      console.error("Error creating shoot");
     }
 
     return NextResponse.json(
-      { error: errorMessage },
+      { error: isValidationError ? errorMessage : "Internal server error" },
       {
         status: isValidationError ? 400 : 500,
       },
@@ -114,11 +114,11 @@ export async function PATCH(request: NextRequest) {
       { message: "Shoot updated successfully" },
       { status: 200 },
     );
-  } catch (error) {
-    console.error("Error updating shoot:", error);
+  } catch {
+    console.error("Error updating shoot");
     return NextResponse.json(
       {
-        error: error instanceof Error ? error.message : "Internal server error",
+        error: "Internal server error",
       },
       { status: 500 },
     );
@@ -163,11 +163,11 @@ export async function DELETE(request: NextRequest) {
       { message: "Shoot deleted successfully" },
       { status: 200 },
     );
-  } catch (error) {
-    console.error("Error deleting shoot:", error);
+  } catch {
+    console.error("Error deleting shoot");
     return NextResponse.json(
       {
-        error: error instanceof Error ? error.message : "Internal server error",
+        error: "Internal server error",
       },
       { status: 500 },
     );

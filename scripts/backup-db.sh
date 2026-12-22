@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
+umask 077
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
@@ -34,6 +35,7 @@ mkdir -p backups
 timestamp="$(date +%Y%m%d-%H%M%S)"
 output_path="backups/archery-backup-${timestamp}.archive"
 
-mongodump --uri "$MONGODB_URI" --archive="$output_path" --gzip
+node -e 'process.stdout.write(JSON.stringify({uri: process.env.MONGODB_URI}))' |
+  mongodump --config=/dev/stdin --archive="$output_path" --gzip
 
 echo "Backup written to $output_path"

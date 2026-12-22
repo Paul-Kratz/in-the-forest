@@ -1,6 +1,7 @@
-import { connectMongoose } from "@/lib/mongoose";
-import { ShootDenormalized } from "@/models/mongoose";
-import { Types } from "mongoose";
+import { shoots } from "@/db/schema";
+import { db } from "@/lib/db";
+import { eq } from "drizzle-orm";
+import { lockOwnedShoot } from "./lockOwnedShoot";
 
 export async function deleteShoot({
   shootId,
@@ -9,10 +10,11 @@ export async function deleteShoot({
   shootId: string;
   userId: string;
 }) {
-  await connectMongoose();
+  return db.transaction(async (tx) => {
+    const id = await lockOwnedShoot(tx, shootId, userId);
+    if (!id) return { acknowledged: true, deletedCount: 0 };
 
-  return await ShootDenormalized.deleteOne({
-    _id: new Types.ObjectId(shootId),
-    createdBy: new Types.ObjectId(userId),
+    await tx.delete(shoots).where(eq(shoots.id, id));
+    return { acknowledged: true, deletedCount: 1 };
   });
 }

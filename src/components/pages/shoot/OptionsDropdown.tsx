@@ -6,9 +6,9 @@ import { Shoot } from "@/models";
 import { useShootContext } from "@/contexts/ShootContext";
 import { scorebookStyles, scorebookTheme } from "@/components/shared/scorebookTheme";
 
-type OptionsDropdownProps = { shoot: Shoot };
+type OptionsDropdownProps = { shoot: Shoot; disableExit?: boolean };
 
-export const OptionsDropdown = ({ shoot }: OptionsDropdownProps) => {
+export const OptionsDropdown = ({ shoot, disableExit }: OptionsDropdownProps) => {
   const { showScores, setShowScores } = useShootContext();
   const [exitOpen, setExitOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -25,7 +25,7 @@ export const OptionsDropdown = ({ shoot }: OptionsDropdownProps) => {
           Show total scores
         </DropdownMenu.CheckboxItem>
         <DropdownMenu.Separator className="my-1.5! bg-border!" />
-        <DropdownMenu.Item onSelect={() => setExitOpen(true)} className={scorebookStyles.menuItem}>
+        <DropdownMenu.Item disabled={disableExit} onSelect={() => setExitOpen(true)} className={scorebookStyles.menuItem}>
           <LogOut aria-hidden="true" className="h-4 w-4" />Exit shoot
         </DropdownMenu.Item>
       </DropdownMenu.Content>

@@ -1,50 +1,20 @@
-import { MongoClient, ServerApiVersion } from "mongodb";
-const options = {
-  serverApi: {
-    version: ServerApiVersion.v1,
-    strict: true,
-    deprecationErrors: true,
-  },
-};
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import * as schema from "@/db/schema";
 
-const getMongoUri = () => {
-  const uri = process.env.MONGODB_URI;
-
-  if (!uri) {
-    throw new Error('Invalid/Missing environment variable: "MONGODB_URI"');
+function createPool() {
+  const connectionString = process.env.DATABASE_URL;
+  // Next imports route modules at build time, before runtime secrets are available.
+  if ((!connectionString && process.env.NEXT_PHASE !== "phase-production-build")
+    || (connectionString && !URL.canParse(connectionString))) {
+    throw new Error("Missing or invalid DATABASE_URL");
   }
-
-  return uri;
-};
-
-const createMongoClient = () => new MongoClient(getMongoUri(), options);
-
-let client: MongoClient | undefined;
-
-if (process.env.NODE_ENV === "development") {
-  // In development mode, use a global variable so that the value
-  // is preserved across module reloads caused by HMR (Hot Module Replacement).
-  const globalWithMongo = global as typeof globalThis & {
-    _mongoClient?: MongoClient;
-  };
-
-  client = globalWithMongo._mongoClient;
-
-  if (!client) {
-    client = createMongoClient();
-    globalWithMongo._mongoClient = client;
-  }
-} else {
-  client = undefined;
+  const pool = new Pool({ connectionString, max: 5, connectionTimeoutMillis: 10000 });
+  pool.on("error", () => console.error("Postgres idle connection error"));
+  return pool;
 }
 
-export const getMongoDbClient = async () => {
-  if (client) {
-    return client;
-  }
-
-  client = createMongoClient();
-  return client;
-};
-
-export default getMongoDbClient;
+const cache = globalThis as typeof globalThis & { archeryPool?: Pool };
+const pool = cache.archeryPool ?? createPool();
+if (process.env.NODE_ENV === "development") cache.archeryPool = pool;
+export const db = drizzle(pool, { schema });

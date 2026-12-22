@@ -1,7 +1,5 @@
 import { CLUBS } from "@/constants";
-import type { Types } from "mongoose";
 
-type ObjectId = Types.ObjectId;
 type DateLike = Date | string | null | undefined;
 
 const toDate = (value: DateLike): Date => {
@@ -20,16 +18,7 @@ const toNullableDate = (value: DateLike): Date | null => {
   return value instanceof Date ? value : new Date(value);
 };
 
-const objectIdToString = (value: ObjectId | string | undefined): string => {
-  if (!value) {
-    return "";
-  }
-
-  return typeof value === "string" ? value : value.toString();
-};
-
 export interface IDenormalizedScore {
-  _id?: ObjectId;
   id?: string;
   roundNumber: number;
   score: number | null;
@@ -37,16 +26,14 @@ export interface IDenormalizedScore {
 }
 
 export interface IDenormalizedParticipantUserInfo {
-  _id?: ObjectId | string;
   id?: string;
   email?: string | null;
   name?: string | null;
 }
 
 export interface IDenormalizedParticipant {
-  _id?: ObjectId;
   id: string;
-  user?: ObjectId | string | null | IDenormalizedParticipantUserInfo;
+  user?: string | null | IDenormalizedParticipantUserInfo;
   guestName?: string | null;
   guestNameNormalized?: string | null;
   pegColor?: string | null;
@@ -58,14 +45,13 @@ export interface IDenormalizedParticipant {
 }
 
 export interface IShootDenormalized {
-  _id?: ObjectId;
   id: string;
   schemaVersion: number;
   createdAt: DateLike;
   updatedAt: DateLike;
   firstScoredAt?: DateLike;
   completedAt?: DateLike;
-  createdBy: ObjectId | string;
+  createdBy: string;
   clubId: string;
   totalStations: number;
   completed: boolean;
@@ -83,7 +69,7 @@ export class ShootScore {
   scoredAt: Date | null;
 
   constructor(scoreData: IDenormalizedScore) {
-    this.id = scoreData.id ?? scoreData._id?.toString() ?? "";
+    this.id = scoreData.id ?? "";
     this.roundNumber = scoreData.roundNumber;
     this.score = scoreData.score;
     this.scoredAt = toNullableDate(scoreData.scoredAt);
@@ -96,7 +82,7 @@ export class ShootScore {
 
 export class ShootParticipant {
   id: string;
-  user?: ObjectId | string | null | IDenormalizedParticipantUserInfo;
+  user?: IDenormalizedParticipant["user"];
   guestName?: string | null;
   guestNameNormalized?: string | null;
   pegColor?: string | null;
@@ -111,7 +97,7 @@ export class ShootParticipant {
     participantData: IDenormalizedParticipant,
     currentUserId: string,
   ) {
-    this.id = participantData.id ?? participantData._id?.toString() ?? "";
+    this.id = participantData.id;
     this.user = participantData.user;
     this.guestName = participantData.guestName;
     this.guestNameNormalized = participantData.guestNameNormalized;
@@ -133,15 +119,7 @@ export class ShootParticipant {
       return this.user;
     }
 
-    if (
-      this.user &&
-      typeof this.user === "object" &&
-      ("name" in this.user || "email" in this.user || "id" in this.user)
-    ) {
-      return this.user.id ?? this.user._id?.toString() ?? null;
-    }
-
-    return this.user ? this.user.toString() : null;
+    return this.user?.id ?? null;
   }
 
   get displayName() {
@@ -233,13 +211,13 @@ export class Shoot {
   participants: ShootParticipant[];
 
   constructor(shootData: IShootDenormalized, currentUserId: string) {
-    this.id = shootData.id ?? shootData._id?.toString() ?? "";
+    this.id = shootData.id;
     this.schemaVersion = shootData.schemaVersion;
     this.createdAt = toDate(shootData.createdAt);
     this.updatedAt = toDate(shootData.updatedAt);
     this.firstScoredAt = toNullableDate(shootData.firstScoredAt);
     this.completedAt = toNullableDate(shootData.completedAt);
-    this.createdBy = objectIdToString(shootData.createdBy);
+    this.createdBy = shootData.createdBy;
     this.clubId = shootData.clubId;
     this.clubData = CLUBS[shootData.clubId];
     this.totalStations = shootData.totalStations;
@@ -372,6 +350,7 @@ export type ClubData = {
 };
 
 export interface IUser {
+  userNumber?: number | null;
   id: string;
   name?: string | null;
   email?: string | null;

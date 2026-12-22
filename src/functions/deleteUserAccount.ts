@@ -1,89 +1,84 @@
-import getMongoDbClient from "@/lib/db";
-import { connectMongoose } from "@/lib/mongoose";
+import { participants, shoots, users, verificationTokens } from "@/db/schema";
 import { normalizeParticipantName } from "@/helpers/participantDisplay";
-import { ShootDenormalized, User } from "@/models/mongoose";
-import { ObjectId } from "mongodb";
-import { Types } from "mongoose";
+import { db } from "@/lib/db";
+import { and, eq, exists, inArray, isNull, ne, notExists, or } from "drizzle-orm";
 
 const FALLBACK_GUEST_NAME = "Deleted archer";
 
-type DeleteUserAccountResult = {
-  deletedShoots: number;
-  anonymizedShoots: number;
-};
+export async function deleteUserAccount(userId: string) {
+  return db.transaction(async (tx) => {
+    const [user] = await tx
+      .select({ name: users.name, email: users.email })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for("update");
 
-/**
- * Deletes a user while preserving other members' shoot data.
- *
- * Shoots the user created where they were the only participant are deleted.
- * Everywhere else their participant entries become guest entries under their
- * last known name, so the user record itself (and auth adapter rows) can go.
- */
-export async function deleteUserAccount(
-  userId: string,
-): Promise<DeleteUserAccountResult> {
-  await connectMongoose();
+    if (!user) throw new Error("User not found");
 
-  const userObjectId = new Types.ObjectId(userId);
-  const user = await User.findById(userObjectId, { name: 1, email: 1 }).lean<{
-    name?: string | null;
-    email?: string | null;
-  }>();
+    const userParticipates = tx
+      .select({ id: participants.id })
+      .from(participants)
+      .where(and(eq(participants.shootId, shoots.id), eq(participants.userId, userId)));
 
-  if (!user) {
-    throw new Error("User not found");
-  }
+    const affectedShoots = await tx
+      .select({ id: shoots.id })
+      .from(shoots)
+      .where(or(eq(shoots.createdBy, userId), exists(userParticipates)))
+      .orderBy(shoots.id)
+      .for("update");
 
-  const guestName = user.name?.trim() || FALLBACK_GUEST_NAME;
+    let deletedShoots = 0;
+    let anonymizedShoots = 0;
 
-  // Delete shoots the user created where no one else took part.
-  const createdShoots = await ShootDenormalized.find(
-    { createdBy: userObjectId },
-    { "participants.user": 1 },
-  ).lean<{ _id: Types.ObjectId; participants?: { user?: unknown }[] }[]>();
+    if (affectedShoots.length) {
+      const shootIds = affectedShoots.map(({ id }) => id);
+      const otherParticipants = tx
+        .select({ id: participants.id })
+        .from(participants)
+        .where(and(
+          eq(participants.shootId, shoots.id),
+          or(isNull(participants.userId), ne(participants.userId, userId)),
+        ));
 
-  const soloShootIds = createdShoots
-    .filter((shoot) =>
-      (shoot.participants ?? []).every(
-        (participant) =>
-          participant.user != null &&
-          String(participant.user) === String(userObjectId),
-      ),
-    )
-    .map((shoot) => shoot._id);
+      // Only remove shoots the archer owned and where nobody else took part.
+      const deleted = await tx
+        .delete(shoots)
+        .where(and(
+          inArray(shoots.id, shootIds),
+          eq(shoots.createdBy, userId),
+          notExists(otherParticipants),
+        ))
+        .returning({ id: shoots.id });
+      deletedShoots = deleted.length;
 
-  const { deletedCount } = soloShootIds.length
-    ? await ShootDenormalized.deleteMany({ _id: { $in: soloShootIds } })
-    : { deletedCount: 0 };
+      // Keep participant IDs and score rows intact for the rest of the group.
+      const guestName = user.name?.trim() || FALLBACK_GUEST_NAME;
+      const anonymized = await tx
+        .update(participants)
+        .set({
+          userId: null,
+          guestName,
+          guestNameNormalized: normalizeParticipantName(guestName),
+        })
+        .where(and(inArray(participants.shootId, shootIds), eq(participants.userId, userId)))
+        .returning({ shootId: participants.shootId });
 
-  // Convert the user's remaining participant entries to guest entries.
-  const { modifiedCount } = await ShootDenormalized.updateMany(
-    { "participants.user": userObjectId },
-    {
-      $set: {
-        "participants.$[p].guestName": guestName,
-        "participants.$[p].guestNameNormalized":
-          normalizeParticipantName(guestName),
-        "participants.$[p].user": null,
-      },
-    },
-    { arrayFilters: [{ "p.user": userObjectId }] },
-  );
+      const anonymizedIds = [...new Set(anonymized.map(({ shootId }) => shootId))];
+      anonymizedShoots = anonymizedIds.length;
+      if (anonymizedShoots) {
+        await tx
+          .update(shoots)
+          .set({ updatedAt: new Date() })
+          .where(inArray(shoots.id, anonymizedIds));
+      }
+    }
 
-  // Remove auth adapter records, then the user itself. Ordered so a partial
-  // failure never leaves a deleted user with a live session, and a retry is safe.
-  const client = await getMongoDbClient();
-  const db = client.db();
-  const adapterUserId = new ObjectId(userId);
+    if (user.email) {
+      await tx.delete(verificationTokens).where(eq(verificationTokens.identifier, user.email));
+    }
+    // Accounts and sessions are removed by their foreign-key cascades.
+    await tx.delete(users).where(eq(users.id, userId));
 
-  await db.collection("sessions").deleteMany({ userId: adapterUserId });
-  await db.collection("accounts").deleteMany({ userId: adapterUserId });
-  if (user.email) {
-    await db
-      .collection("verification_tokens")
-      .deleteMany({ identifier: user.email });
-  }
-  await User.deleteOne({ _id: userObjectId });
-
-  return { deletedShoots: deletedCount, anonymizedShoots: modifiedCount };
+    return { deletedShoots, anonymizedShoots };
+  });
 }

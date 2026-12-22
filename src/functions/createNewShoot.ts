@@ -1,4 +1,11 @@
 import { CLUBS, getClubPegColors } from "@/constants";
+import {
+  newId,
+  participants as shootParticipants,
+  scores,
+  shoots,
+  users,
+} from "@/db/schema";
 import { formatResponse } from "@/helpers/formatResponse";
 import {
   normalizePegColor,
@@ -9,20 +16,13 @@ import {
   MAX_GUEST_NAME_LENGTH,
   normalizeParticipantName,
 } from "@/helpers/participantDisplay";
-import { connectMongoose } from "@/lib/mongoose";
-import { IShootDenormalized, ShootParticipantInput } from "@/models";
-import { ShootDenormalized } from "@/models/mongoose";
-import { User } from "@/models/mongoose";
-import { Types } from "mongoose";
+import { db } from "@/lib/db";
+import type { IShootDenormalized, ShootParticipantInput } from "@/models";
+import { asc, inArray } from "drizzle-orm";
+import { toParticipant, toShoot } from "./shootData";
 
-type ParticipantInsert = {
-  _id: Types.ObjectId;
-  user?: Types.ObjectId;
-  guestName?: string;
-  guestNameNormalized?: string;
-  pegColor: string;
-  joinedAt: Date;
-};
+// Limit the parameters in each statement while keeping the shoot atomic.
+const INSERT_BATCH_SIZE = 1000;
 
 type GuestParticipant = {
   guestName: string;
@@ -63,7 +63,7 @@ const normalizeParticipantInputs = ({
       });
 
       if (hasUserId) {
-        registeredParticipants.set(participant.userId!.trim(), pegColor);
+        registeredParticipants.set(participant.userId!.trim().toLowerCase(), pegColor);
         return;
       }
 
@@ -99,11 +99,9 @@ export const createNewShoot = async ({
   clubId: string;
   participants?: ShootParticipantInput[];
 }) => {
-  await connectMongoose();
-
   const clubData = CLUBS[clubId];
 
-  if (!clubData) {
+  if (!Object.hasOwn(CLUBS, clubId)) {
     throw new Error("Invalid clubId");
   }
 
@@ -145,98 +143,91 @@ export const createNewShoot = async ({
     throw new Error("Guest names must be unique");
   }
 
-  const registeredPegColorsByUserId = new Map(
-    registeredParticipants.map((participant) => [
-      participant.userId,
-      participant.pegColor,
-    ]),
-  );
-  const uniqueParticipants = registeredParticipants.map(
-    (participant) => participant.userId,
-  );
-  const users = await User.find(
-    { _id: { $in: uniqueParticipants.map((id) => new Types.ObjectId(id)) } },
-    { _id: 1, name: 1, email: 1 },
-  );
-  const userIds = users.map((user) => user._id.toString());
+  return db.transaction(async (tx) => {
+    const registeredUsers = await tx
+      .select({ id: users.id, name: users.name, email: users.email })
+      .from(users)
+      .where(inArray(users.id, registeredParticipants.map((participant) => participant.userId)))
+      .orderBy(asc(users.id))
+      .for("key share");
 
-  if (userIds.length !== uniqueParticipants.length) {
-    throw new Error("One or more participant userIds do not exist");
-  }
+    if (registeredUsers.length !== registeredParticipants.length) {
+      throw new Error("One or more participant userIds do not exist");
+    }
 
-  const normalizedRegisteredLabels = users.map((user) =>
-    normalizeParticipantName(
-      getRegisteredParticipantDisplayName(
-        {
-          id: user._id.toString(),
-          name: user.name ?? null,
-          email: user.email ?? null,
-        },
-        user._id.toString() === userId,
+    const normalizedRegisteredLabels = new Set(
+      registeredUsers.map((user) =>
+        normalizeParticipantName(
+          getRegisteredParticipantDisplayName(user, user.id === userId),
+        ),
       ),
-    ),
-  );
-
-  if (
-    normalizedGuestNames.some((guestName) =>
-      normalizedRegisteredLabels.includes(guestName),
-    )
-  ) {
-    throw new Error(
-      "Guest names cannot match selected registered participant names",
     );
-  }
+    if (normalizedGuestNames.some((name) => normalizedRegisteredLabels.has(name))) {
+      throw new Error(
+        "Guest names cannot match selected registered participant names",
+      );
+    }
 
-  const rounds = Array.from(
-    { length: clubData.totalStations },
-    (_, index) => index + 1,
-  );
-  const joinedAt = new Date();
-  const participantDocs: ParticipantInsert[] = [
-    ...uniqueParticipants.map((uid) => ({
-      _id: new Types.ObjectId(),
-      user: new Types.ObjectId(uid),
-      pegColor: registeredPegColorsByUserId.get(uid) ?? defaultPegColor,
-      joinedAt,
-    })),
-    ...guestParticipants.map((participant) => ({
-      _id: new Types.ObjectId(),
-      guestName: participant.guestName,
-      guestNameNormalized: normalizeParticipantName(participant.guestName),
-      pegColor: participant.pegColor,
-      joinedAt,
-    })),
-  ];
+    const now = new Date();
+    const [shoot] = await tx
+      .insert(shoots)
+      .values({
+        createdBy: userId,
+        clubId,
+        totalStations: clubData.totalStations,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
 
-  const shootDoc = await ShootDenormalized.create({
-    schemaVersion: 1,
-    createdBy: new Types.ObjectId(userId),
-    clubId,
-    totalStations: clubData.totalStations,
-    completed: false,
-    completedAt: null,
-    notes: null,
-    firstScoredAt: null,
-    participantCount: participantDocs.length,
-    scoredCount: 0,
-    totalScoreSlots: participantDocs.length * clubData.totalStations,
-    participants: participantDocs.map((participantDoc) => ({
-      _id: participantDoc._id,
-      user: participantDoc.user ?? null,
-      guestName: participantDoc.guestName ?? null,
-      guestNameNormalized: participantDoc.guestNameNormalized ?? null,
-      pegColor: participantDoc.pegColor,
-      joinedAt: participantDoc.joinedAt,
-      scores: rounds.map((roundNumber) => ({
-        _id: new Types.ObjectId(),
-        roundNumber,
+    const participantRows = [
+      ...registeredParticipants.map(({ userId, pegColor }) => ({
+        userId,
+        guestName: null,
+        guestNameNormalized: null,
+        pegColor,
+      })),
+      ...guestParticipants.map(({ guestName, pegColor }) => ({
+        userId: null,
+        guestName,
+        guestNameNormalized: normalizeParticipantName(guestName),
+        pegColor,
+      })),
+    ].map((participant, position) => ({
+      ...participant,
+      id: newId(),
+      shootId: shoot.id,
+      joinedAt: now,
+      position,
+    }));
+    for (let offset = 0; offset < participantRows.length; offset += INSERT_BATCH_SIZE) {
+      await tx.insert(shootParticipants).values(
+        participantRows.slice(offset, offset + INSERT_BATCH_SIZE),
+      );
+    }
+
+    const scoresByParticipant = participantRows.map(({ id }) =>
+      Array.from({ length: clubData.totalStations }, (_, position) => ({
+        id: newId(),
+        participantId: id,
+        roundNumber: position + 1,
         score: null,
         scoredAt: null,
+        position,
       })),
-      totalScore: 0,
-      scoredCount: 0,
-    })),
-  });
+    );
+    const scoreRows = scoresByParticipant.flat();
+    for (let offset = 0; offset < scoreRows.length; offset += INSERT_BATCH_SIZE) {
+      await tx.insert(scores).values(scoreRows.slice(offset, offset + INSERT_BATCH_SIZE));
+    }
 
-  return formatResponse<IShootDenormalized & { id: string }>(shootDoc);
+    return formatResponse<IShootDenormalized>(
+      toShoot(
+        shoot,
+        participantRows.map((participant, position) =>
+          toParticipant(participant, participant.userId, scoresByParticipant[position]),
+        ),
+      ),
+    );
+  });
 };

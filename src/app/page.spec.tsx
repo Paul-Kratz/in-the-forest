@@ -3,13 +3,13 @@ jest.mock("@/lib/auth", () => ({
     user: { id: "1", name: "Test", email: "test@test.com" },
   }),
 }));
-jest.mock("@/lib/mongoose", () => ({
-  connectMongoose: jest.fn().mockResolvedValue(undefined),
-}));
-jest.mock("@/models/mongoose", () => ({
-  User: { find: jest.fn(() => ({ lean: jest.fn().mockResolvedValue([]) })) },
+jest.mock("@/functions/users", () => ({
+  listUsers: jest.fn().mockResolvedValue([{ id: "2", name: "Teammate" }]),
 }));
 const mockCookieGet = jest.fn();
+jest.mock("@/functions/getShoot", () => ({
+  getResumableShootId: jest.fn().mockResolvedValue("shoot-123"),
+}));
 
 jest.mock("next/headers", () => ({
   cookies: jest.fn().mockResolvedValue({
@@ -27,6 +27,7 @@ jest.mock("@/components/pages/SetupPage", () => ({
 }));
 
 import Home from "./page";
+import { getResumableShootId } from "@/functions/getShoot";
 
 describe("Home Page", () => {
   beforeEach(() => {
@@ -49,6 +50,24 @@ describe("Home Page", () => {
     const result = await Home();
 
     expect(mockCookieGet).toHaveBeenCalledWith("active_shoot");
+    expect(getResumableShootId).toHaveBeenCalledWith("shoot-123", "1");
     expect(result.props.activeShootId).toBe("shoot-123");
+  });
+
+  it("hides Resume when the cookie refers to a shoot that cannot be resumed", async () => {
+    mockCookieGet.mockReturnValue({ value: "deleted" });
+    jest.mocked(getResumableShootId).mockResolvedValueOnce(undefined);
+    expect((await Home()).props.activeShootId).toBeUndefined();
+  });
+
+  it("passes the archer directory and the current user to setup", async () => {
+    const result = await Home();
+
+    expect(result.props.users).toEqual([{ id: "2", name: "Teammate" }]);
+    expect(result.props.currentUser).toEqual({
+      id: "1",
+      name: "Test",
+      email: "test@test.com",
+    });
   });
 });

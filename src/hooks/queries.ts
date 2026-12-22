@@ -1,6 +1,8 @@
+import { ACTIVE_SHOOT_COOKIE } from "@/constants";
 import { queryClient } from "@/lib/queryClient";
 import { IShootDenormalized, Shoot } from "@/models";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import Cookies from "js-cookie";
 
 class ScoreUpdateError extends Error {
   constructor(
@@ -11,9 +13,13 @@ class ScoreUpdateError extends Error {
   }
 }
 
+const shootKey = (id: string) => ["shoot", id.toLowerCase()] as const;
+const findShootQuery = (id: string) =>
+  queryClient.getQueryCache().find({ queryKey: shootKey(id), exact: true });
+
 export const useGetShoot = (shootId: string) => {
   return useQuery({
-    queryKey: ["shoot", shootId],
+    queryKey: shootKey(shootId),
     queryFn: async () => {
       const response = await fetch(`/api/shoot/${shootId}`);
       if (!response.ok) {
@@ -25,6 +31,12 @@ export const useGetShoot = (shootId: string) => {
     staleTime: 5000,
   });
 };
+
+function clearShootCache(shootId: string) {
+  // Neither PATCH nor DELETE returns a scorecard to replace the cached copy.
+  queryClient.removeQueries({ queryKey: shootKey(shootId), exact: true });
+  return queryClient.invalidateQueries({ queryKey: ["participatedShoots"] });
+}
 
 export const useUpdateShoot = () => {
   return useMutation({
@@ -47,6 +59,7 @@ export const useUpdateShoot = () => {
       if (!response.ok) {
         throw new Error("Error updating shoot data");
       }
+      await clearShootCache(shootId);
       return response;
     },
   });
@@ -99,16 +112,17 @@ export const useUpdateScore = () => {
     },
     retryDelay: (failureCount) => Math.min(1000 * 2 ** failureCount, 5000),
     onMutate: async ({ shootId, participantId, roundNumber, score }) => {
-      await queryClient.cancelQueries({ queryKey: ["shoot", shootId] });
+      // Exit or deletion can remove this entry while the score is in flight.
+      const query = findShootQuery(shootId);
+      const key = shootKey(shootId);
+      await queryClient.cancelQueries({ queryKey: key, exact: true });
+      if (!query || findShootQuery(shootId) !== query) return;
 
-      const previousShoot = queryClient.getQueryData<IShootDenormalized>([
-        "shoot",
-        shootId,
-      ]);
+      const previousShoot = queryClient.getQueryData<IShootDenormalized>(key);
       const scoredAt = score === null ? null : new Date();
 
       queryClient.setQueryData<IShootDenormalized>(
-        ["shoot", shootId],
+        key,
         (currentShoot) => {
           if (!currentShoot) {
             return currentShoot;
@@ -161,18 +175,21 @@ export const useUpdateScore = () => {
         },
       );
 
-      return { previousShoot };
+      return { previousShoot, query };
     },
     onError: (_error, variables, context) => {
-      if (context?.previousShoot) {
-        queryClient.setQueryData(
-          ["shoot", variables.shootId],
-          context.previousShoot,
-        );
+      if (context?.previousShoot && context.query === findShootQuery(variables.shootId)) {
+        queryClient.setQueryData(shootKey(variables.shootId), context.previousShoot);
       }
     },
-    onSuccess: (shoot, variables) => {
-      queryClient.setQueryData(["shoot", variables.shootId], shoot);
+    onSuccess: (shoot, { shootId }, context) => {
+      const current = findShootQuery(shootId);
+      if (!current) return;
+      if (current !== context?.query) {
+        // A resumed scorecard may have loaded before this score committed.
+        return queryClient.invalidateQueries({ queryKey: shootKey(shootId), exact: true });
+      }
+      queryClient.setQueryData(shootKey(shootId), shoot);
     },
   });
 };
@@ -220,7 +237,10 @@ export function useDeleteShoot() {
       if (!response.ok) {
         throw new Error("Error deleting shoot");
       }
-      await queryClient.invalidateQueries({ queryKey: ["participatedShoots"] });
+      if (Cookies.get(ACTIVE_SHOOT_COOKIE)?.toLowerCase() === shootId.toLowerCase()) {
+        Cookies.remove(ACTIVE_SHOOT_COOKIE);
+      }
+      await clearShootCache(shootId);
       return response;
     },
   });

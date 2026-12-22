@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Button, TextField, Theme } from "@radix-ui/themes";
 import { ArrowRight } from "lucide-react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useVerifyAccessCode } from "@/hooks/queries";
 import { oswald } from "@/fonts/oswald";
 import { ForestLoader } from "./ForestLoader";
@@ -14,6 +15,7 @@ export const GateCode = () => {
   const [code, setCode] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const { mutateAsync: verifyCode, isPending } = useVerifyAccessCode();
+  const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const hintId = `${inputId}-hint`;
@@ -31,8 +33,7 @@ export const GateCode = () => {
     try {
       setErrorMessage(null);
       await verifyCode({ accessCode: code.trim() });
-      // Reload so the proxy sees the gate cookie set by the API.
-      window.location.href = "/";
+      router.replace("/");
     } catch {
       setErrorMessage("Incorrect gate code. Please try again.");
       setCode("");

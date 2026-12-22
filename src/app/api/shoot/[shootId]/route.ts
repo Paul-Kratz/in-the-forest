@@ -39,12 +39,12 @@ export const GET = async (
 
     const shoot = formatResponse<IShootDenormalized>(access.shoot);
     return NextResponse.json(limitShootScoreDetails(shoot, session.user.id), { status: 200 });
-  } catch (error) {
-    console.error("Error fetching shoot", error);
+  } catch {
+    console.error("Error fetching shoot");
 
     return NextResponse.json(
       {
-        error: error instanceof Error ? error.message : "Internal server error",
+        error: "Internal server error",
       },
       { status: 500 },
     );

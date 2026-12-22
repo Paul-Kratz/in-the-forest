@@ -1,46 +1,56 @@
+import { participants, scores, shoots } from "@/db/schema";
 import { formatResponseArray } from "@/helpers/formatResponse";
-import { connectMongoose } from "@/lib/mongoose";
-import { IShootChartData } from "@/models";
-import { ShootDenormalized } from "@/models/mongoose";
-import { Types } from "mongoose";
+import { db } from "@/lib/db";
+import type { IShootChartData } from "@/models";
+import { asc, eq } from "drizzle-orm";
+import { toParticipant } from "./shootData";
 
 export const getShootChartData = async (userId: string) => {
-  await connectMongoose();
-
-  const userObjectId = new Types.ObjectId(userId);
-  const shoots = await ShootDenormalized.find(
-    {
-      "participants.user": userObjectId,
-    },
-    {
-      clubId: 1,
-      createdAt: 1,
-      completed: 1,
-      totalStations: 1,
-      participants: {
-        $elemMatch: {
-          user: userObjectId,
-        },
+  const rows = await db
+    .select({
+      shoot: {
+        id: shoots.id,
+        clubId: shoots.clubId,
+        createdAt: shoots.createdAt,
+        completed: shoots.completed,
+        totalStations: shoots.totalStations,
       },
-    },
-  )
-    .sort({ createdAt: 1 })
-    .lean();
+      participant: participants,
+      score: scores,
+    })
+    .from(shoots)
+    .innerJoin(participants, eq(shoots.id, participants.shootId))
+    .leftJoin(scores, eq(participants.id, scores.participantId))
+    .where(eq(participants.userId, userId))
+    .orderBy(
+      asc(shoots.createdAt),
+      asc(shoots.id),
+      asc(participants.position),
+      asc(scores.position),
+    );
 
-  const data = shoots.flatMap(({ participants, ...shoot }) => {
-    const participant = participants?.[0];
+  const grouped = new Map<string, {
+    shoot: (typeof rows)[number]["shoot"];
+    participant: typeof participants.$inferSelect;
+    scores: (typeof scores.$inferSelect)[];
+  }>();
 
-    if (!participant) {
-      return [];
+  for (const { shoot, participant, score } of rows) {
+    let group = grouped.get(shoot.id);
+    if (!group) {
+      group = { shoot, participant, scores: [] };
+      grouped.set(shoot.id, group);
     }
 
-    return [
-      {
-        ...shoot,
-        participant,
-      },
-    ];
-  });
+    if (score && participant.id === group.participant.id) {
+      group.scores.push(score);
+    }
+  }
 
-  return formatResponseArray<IShootChartData>(data);
+  return formatResponseArray<IShootChartData>(
+    Array.from(grouped.values(), ({ shoot, participant, scores }) => ({
+      ...shoot,
+      participant: toParticipant(participant, participant.userId, scores),
+    })),
+  );
 };

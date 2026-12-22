@@ -163,7 +163,7 @@ export function ParticipantsCard({
               className="min-h-12 w-full rounded-md border border-input bg-card py-2 pl-9 pr-3 text-base placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
               disabled={disabled}
               onChange={(event) => onArcherQueryChange(event.target.value)}
-              placeholder="Add an archer by name"
+              placeholder="Archer name"
               autoComplete="off"
               aria-invalid={guestNameTooLong}
               aria-describedby="archer-search-help"

@@ -4,7 +4,7 @@ import { IUser, Shoot } from "@/models";
 import { Button, Theme } from "@radix-ui/themes";
 import { TreePine } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useGetShoot, useUpdateScore } from "@/hooks/queries";
 import { ExitDialog } from "@/components/pages/shoot/ExitDialog";
 import { ParticipantSelector } from "./shoot/ParticipantSelector";
@@ -47,6 +47,12 @@ export function ShootPage({
   >(null);
   const [scoreSaveError, setScoreSaveError] = useState<string | null>(null);
   const router = useRouter();
+  const mountedShootId = useRef<string | null>(null);
+
+  useEffect(() => {
+    mountedShootId.current = shootId;
+    return () => { mountedShootId.current = null; };
+  }, [shootId]);
 
   useEffect(() => {
     const rawFailedSave = sessionStorage.getItem(getScoreSaveErrorKey(shootId));
@@ -80,6 +86,17 @@ export function ShootPage({
     [shootData, currentUser.id],
   );
 
+  const isInvalidStation =
+    !Number.isSafeInteger(currentStation) ||
+    currentStation < 1 ||
+    Boolean(shoot && currentStation > shoot.totalStations);
+
+  useEffect(() => {
+    if (shoot && isInvalidStation) {
+      router.replace(`/shoot/${encodeURIComponent(shootId)}/1`);
+    }
+  }, [isInvalidStation, router, shoot, shootId]);
+
   if (isLoading) {
     return <ScorebookStatus title="Opening your shoot" loadingLabel="Loading shoot" />;
   }
@@ -89,6 +106,9 @@ export function ShootPage({
       <Button disabled={isFetching} onClick={() => void refetch()} className={scorebookStyles.primaryButton}>{isFetching ? "Trying again…" : "Try again"}</Button>
       <Button variant="ghost" onClick={() => router.push("/")} className={scorebookStyles.secondaryButton}>Back to setup</Button>
     </ScorebookStatus>;
+  }
+  if (isInvalidStation) {
+    return <ScorebookStatus title="Opening station" loadingLabel="Loading station" />;
   }
   const participants = shoot.participants;
 
@@ -127,6 +147,7 @@ export function ShootPage({
         getScoreSaveErrorKey(shootId),
         JSON.stringify(failedSave),
       );
+      if (mountedShootId.current !== shootId) return;
       setSelectedParticipantId(scoredParticipantId);
       setScoreSaveError(scoreSaveErrorMessage);
       router.replace(`/shoot/${shootId}/${scoredStation}`);
@@ -154,7 +175,7 @@ export function ShootPage({
 
   return (
     <Theme accentColor="green" grayColor="olive" radius="small" panelBackground="solid" style={scorebookTheme} className="flex min-h-dvh flex-col bg-background text-foreground">
-      <ScorebookHeader rightSlot={<OptionsDropdown shoot={shoot} />} />
+      <ScorebookHeader rightSlot={<OptionsDropdown shoot={shoot} disableExit={isUpdatingScore} />} />
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-5 px-5 pt-6 pb-28 sm:px-8 sm:pt-8">
         <div>
           <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">

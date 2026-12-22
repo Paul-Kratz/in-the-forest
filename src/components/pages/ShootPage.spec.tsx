@@ -1,5 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ShootPage } from "./ShootPage";
+import ShootSession from "@/app/shoot/[shootId]/[roundNumber]/page";
+
+jest.mock("@/lib/auth", () => ({
+  auth: jest.fn().mockResolvedValue({ user: { id: "user-1", name: "Alice" } }),
+}));
 import type { IShootDenormalized, IUser, ShootParticipant } from "@/models";
 
 const mockReplace = jest.fn();
@@ -192,6 +197,24 @@ describe("ShootPage score save failures", () => {
     );
   });
 
+  it.each(["history", "another shoot"])("does not redirect after leaving for %s during a failed save", async (destination) => {
+    let rejectSave!: (error: Error) => void;
+    mockUpdateScore.mockReturnValueOnce(new Promise((_, reject) => { rejectSave = reject; }));
+    const page = render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    fireEvent.click(screen.getByText("Score 20"));
+    if (destination === "history") {
+      page.unmount();
+    } else {
+      mockShootData = { ...mockShoot, id: "shoot-2" };
+      page.rerender(<ShootPage currentStation={1} currentUser={user} shootId="shoot-2" />);
+    }
+
+    rejectSave(new Error("Network failed"));
+    await waitFor(() => expect(sessionStorage.getItem("score-save-error:shoot-1")).toContain("participant-1"));
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("shows a stored save failure after route remount", async () => {
     sessionStorage.setItem(
       "score-save-error:shoot-1",
@@ -301,5 +324,28 @@ describe("ShootPage scoring progression", () => {
     fireEvent.click(screen.getByRole("button", { name: "Score 20" }));
     expect(mockUpdateScore).not.toHaveBeenCalled();
     mockIsPending = false;
+  });
+
+  it.each(["15", "99", "wat", "0", "01", "1.5", "9007199254740993"])(
+    "redirects invalid station %s to the first station without showing score controls",
+    async (roundNumber) => {
+      mockShootData = { ...mockShoot, totalStations: 14 };
+      render(await ShootSession({ params: Promise.resolve({ shootId: "shoot-1", roundNumber }) }));
+
+      expect(screen.getByRole("status", { name: "Loading station" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Score 20" })).not.toBeInTheDocument();
+      await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/shoot/shoot-1/1"));
+      expect(mockUpdateScore).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the first and final persisted stations available", () => {
+    mockShootData = { ...mockShoot, totalStations: 14 };
+    const first = render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    expect(screen.getByRole("button", { name: "Score 20" })).toBeInTheDocument();
+    first.unmount();
+
+    render(<ShootPage currentStation={14} currentUser={user} shootId="shoot-1" />);
+    expect(screen.getByRole("button", { name: "Score 20" })).toBeInTheDocument();
   });
 });

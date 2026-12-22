@@ -37,8 +37,39 @@ it.each([false, true])("preserves notes and updates resume state only after savi
     expect(Cookies.set).toHaveBeenCalledWith("active_shoot", "shoot-1");
     expect(Cookies.remove).not.toHaveBeenCalled();
   }
-  expect(mockMutateAsync).toHaveBeenCalledWith({ shootId: "shoot-1", notes: "Existing notes", completed: finished });
+  expect(mockMutateAsync).toHaveBeenCalledWith({ shootId: "shoot-1", completed: finished });
+  expect(mockMutateAsync.mock.calls[0][0]).not.toHaveProperty("notes");
   expect(mockPush).toHaveBeenCalledWith("/");
+});
+
+it("never submits an untouched blank field when finishing a stale shoot", async () => {
+  renderExitDialog(null, true);
+  fireEvent.click(screen.getByRole("button", { name: "Save & Finish" }));
+  await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/"));
+  expect(mockMutateAsync.mock.calls[0][0]).not.toHaveProperty("notes");
+});
+
+it("shows refreshed notes until edited, discards cancelled edits and allows an explicit clear", async () => {
+  const dialog = (notes: string | null) => (
+    <Theme>
+      <ExitDialog shoot={Shoot.from(createTestShootData({ notes }), "user-1")}
+        isShootFinished triggerComponent={<button>Open dialog</button>} />
+    </Theme>
+  );
+  const { rerender } = render(dialog(null));
+  fireEvent.click(screen.getByText("Open dialog"));
+  rerender(dialog("Saved before resuming"));
+  expect(screen.getByRole("textbox")).toHaveValue("Saved before resuming");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Draft" } });
+  rerender(dialog("New saved value"));
+  expect(screen.getByRole("textbox")).toHaveValue("Draft");
+  fireEvent.click(screen.getByText("Cancel"));
+  fireEvent.click(screen.getByText("Open dialog"));
+  expect(screen.getByRole("textbox")).toHaveValue("New saved value");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "" } });
+  fireEvent.click(screen.getByText("Save & Finish"));
+  await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/"));
+  expect(mockMutateAsync).toHaveBeenCalledWith({ shootId: "shoot-1", notes: "", completed: true });
 });
 
 it("retains the dialog and edited notes after failure, without clearing the cookie", async () => {

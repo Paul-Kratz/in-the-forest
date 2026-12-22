@@ -1,27 +1,9 @@
-import { connectMongoose } from "@/lib/mongoose";
-import { IDenormalizedParticipant, IDenormalizedScore } from "@/models";
-import { ShootDenormalized } from "@/models/mongoose";
-import { Types } from "mongoose";
+import { participants, scores, shoots } from "@/db/schema";
+import { db } from "@/lib/db";
+import { and, eq, exists } from "drizzle-orm";
+import { lockOwnedShoot } from "./lockOwnedShoot";
 
-type UpdateRoundResult = {
-  matchedCount: number;
-  modifiedCount: number;
-};
-
-const zeroMatchResult = (): UpdateRoundResult => ({
-  matchedCount: 0,
-  modifiedCount: 0,
-});
-
-const getFirstScoredAt = (participants: { scores: IDenormalizedScore[] }[]) => {
-  return (
-    participants
-      .flatMap((participant) => participant.scores)
-      .map((roundScore) => roundScore.scoredAt)
-      .filter((scoredAt): scoredAt is Date => scoredAt instanceof Date)
-      .sort((a, b) => a.getTime() - b.getTime())[0] ?? null
-  );
-};
+const noMatch = { matchedCount: 0, modifiedCount: 0 };
 
 export const updateRound = async ({
   participantId,
@@ -35,59 +17,35 @@ export const updateRound = async ({
   userId: string;
   roundNumber: number;
   score: number | null;
-}): Promise<UpdateRoundResult> => {
-  await connectMongoose();
+}) => {
+  // Values outside the Postgres integer range cannot match a stored round.
+  if (!Number.isInteger(roundNumber) || roundNumber < 1 || roundNumber > 2_147_483_647) {
+    return noMatch;
+  }
 
-  const shoot = await ShootDenormalized.findOne({
-    _id: new Types.ObjectId(shootId),
-    createdBy: new Types.ObjectId(userId),
+  return db.transaction(async (tx) => {
+    const id = await lockOwnedShoot(tx, shootId, userId);
+    if (!id) return noMatch;
+
+    const membership = tx
+      .select({ id: participants.id })
+      .from(participants)
+      .where(and(eq(participants.id, participantId.toLowerCase()), eq(participants.shootId, id)));
+
+    const now = new Date();
+    const [updated] = await tx
+      .update(scores)
+      .set({ score, scoredAt: score === null ? null : now })
+      .where(and(
+        eq(scores.participantId, participantId.toLowerCase()),
+        eq(scores.roundNumber, roundNumber),
+        exists(membership),
+      ))
+      .returning({ id: scores.id });
+
+    if (!updated) return noMatch;
+
+    await tx.update(shoots).set({ updatedAt: now }).where(eq(shoots.id, id));
+    return { matchedCount: 1, modifiedCount: 1 };
   });
-
-  if (!shoot) {
-    return zeroMatchResult();
-  }
-
-  const participants = shoot.participants as IDenormalizedParticipant[];
-
-  const participant = participants.find(
-    (shootParticipant) => shootParticipant._id?.toString() === participantId,
-  );
-
-  if (!participant) {
-    return zeroMatchResult();
-  }
-
-  const round = participant.scores.find(
-    (participantScore: IDenormalizedScore) =>
-      participantScore.roundNumber === roundNumber,
-  );
-
-  if (!round) {
-    return zeroMatchResult();
-  }
-
-  round.score = score;
-  round.scoredAt = score === null ? null : new Date();
-
-  participant.totalScore = participant.scores.reduce<number>(
-    (total, participantScore: IDenormalizedScore) =>
-      total + (participantScore.score ?? 0),
-    0,
-  );
-  participant.scoredCount = participant.scores.filter(
-    (participantScore: IDenormalizedScore) => participantScore.score !== null,
-  ).length;
-  shoot.scoredCount = participants.reduce<number>(
-    (total, shootParticipant: IDenormalizedParticipant) =>
-      total + shootParticipant.scoredCount,
-    0,
-  );
-  shoot.firstScoredAt = getFirstScoredAt(participants);
-
-  await shoot.save();
-
-  return {
-    matchedCount: 1,
-    modifiedCount: 1,
-  };
 };

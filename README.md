@@ -1,75 +1,68 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-## Database Backups
+## Database
 
-The app uses MongoDB Atlas. On the free tier, the practical backup path is a local
-`mongodump` archive.
+The app uses Drizzle and Postgres. Set the server-only `DATABASE_URL` to a pooled
+connection for a role scoped to the seven public application tables. Keep the
+owner's direct `DATABASE_URL_UNPOOLED` in the migration and backup environment.
+The application role must have no access to `mongo_archive`. Keep the existing
+Auth.js secret, Google configuration and Resend configuration across cutover.
 
-### Prerequisites
+Grant the application role `USAGE` on `public.users_user_number_seq` after
+migrating or restoring. New signups receive a unique number shown in their
+account menu with at least three digits. PostgreSQL sequences can skip numbers
+when a transaction fails. Existing numbers are preserved. Accounts without
+numbers are numbered in creation order, with the original ID breaking ties.
+The restricted import table keeps assignments stable across source refreshes.
 
-Install MongoDB Database Tools so `mongodump` is available:
+### Schema and data migration
+
+Use Node 24 and Yarn. Run `yarn db:generate` after changing the schema, review
+the generated SQL and run `yarn db:migrate` against the intended direct endpoint.
+Treat the branch, host, database name and role as separate checks.
+
+The one-time import expects a MongoDB server supporting snapshot reads, the
+existing `MONGODB_URI`, and an empty migrated Postgres database named `archery`.
+It holds a full snapshot in memory, appropriate for this dataset. Keep the
+migration credentials out of the web deployment. If using a separate ignored
+environment file, run the importer directly, for example
+`node --env-file=.env.migration.local --import tsx scripts/import-mongo.ts --verify`.
+
+1. Back up MongoDB with `yarn backup:mongo`. Keep the original database intact.
+2. Run `yarn db:import --stage` on an isolated target and `yarn db:verify` to
+   compare every row. The importer validates aggregates, imports the active
+   shoots and archives legacy collections and orphaned auth records as raw BSON.
+   A mismatch rolls back the transaction. Repeating an identical import is safe.
+3. Before switching, pause **all** MongoDB writers (including sign-in, session
+   refresh and verification links) and keep the new app offline. Confirm the
+   endpoints again. Run `yarn db:import --refresh-staging --writes-paused`
+   to replace the staged snapshot including any source deletions. The flag
+   acknowledges a manual pause. It does not stop any writers. Refresh refuses
+   a target that changed independently. If it refuses, reconcile changes before
+   proceeding. Do not clear the target.
+4. Run `yarn db:verify`, test the scoped role, back up Postgres and check the
+   restore. Confirm account access, Google and email sign-in, shared histories,
+   privacy and score edits in an isolated rehearsal. Switch app traffic only
+   after checks pass. Roll back to the original app and MongoDB before accepting
+   Postgres writes if needed. After any new writes, pause and reconcile them
+   before switching back. Never refresh a live database.
+
+### Backups
+
+Install PostgreSQL client tools (`brew install libpq` on macOS) matching or
+newer than the server. Run `yarn backup:db` with the direct owner connection.
+The custom-format dump includes the restricted archive and migration state.
+It contains personal data and credentials. Protect it like the database.
+Use a fresh, isolated database and an owner connection for a test restore.
 
 ```bash
-brew tap mongodb/brew
-brew install mongodb-database-tools
+pg_restore --exit-on-error --single-transaction --no-owner --no-acl \
+  --dbname="$EMPTY_RESTORE_DATABASE" backups/archery-YYYY-MM-DDTHH-MM-SS.sssZ.dump
 ```
 
-### Create a backup
-
-From the repo root:
-
-```bash
-npm run backup:db
-```
-
-This script:
-
-- loads `MONGODB_URI` from `.env.local` or `.env`
-- creates a local `backups/` directory if needed
-- writes a compressed archive like `backups/archery-backup-20260416-171847.archive`
-
-### Validate a backup
-
-Basic checks:
-
-```bash
-ls -lh backups
-gzip -t < backups/your-backup-file.archive && echo "gzip ok"
-```
-
-Best validation is a test restore into a temporary database:
-
-```bash
-set -a
-source .env
-set +a
-
-mongorestore \
-  --uri "$MONGODB_URI" \
-  --archive="backups/your-backup-file.archive" \
-  --gzip \
-  --nsFrom="archery_db_dev.*" \
-  --nsTo="archery_db_restore_check_$(date +%Y%m%d).*"
-```
-
-### Weekly automatic backups
-
-Yes, weekly backups are possible.
-
-The simplest approach on a Mac is to schedule the repo script with `launchd` or a
-cron job so it runs weekly and writes into `backups/` or another synced folder.
-
-Example weekly cron entry:
-
-```cron
-0 7 * * 1 cd /absolute/path/to/archery-score-site && npm run backup:db >> /tmp/archery-backup.log 2>&1
-```
-
-Recommended follow-up if you automate this:
-
-- store backups somewhere outside the repo folder long term
-- rotate old archives so disk usage does not grow forever
-- occasionally test a restore, not just backup creation
+Recreate role grants separately before allowing app access. Check table
+counts, archive isolation and the verification results. Continue MongoDB
+source backups with `yarn backup:mongo` while the old app accepts writes.
 
 ## Getting Started
 

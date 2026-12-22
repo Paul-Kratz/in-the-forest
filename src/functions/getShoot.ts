@@ -1,24 +1,28 @@
+import { shoots } from "@/db/schema";
+import { db } from "@/lib/db";
 import { formatResponse } from "@/helpers/formatResponse";
-import { connectMongoose } from "@/lib/mongoose";
-import { IDenormalizedParticipant } from "@/models";
-import { ShootDenormalized } from "@/models/mongoose";
-import { Types } from "mongoose";
+import { isValidObjectId } from "@/helpers/isValidObjectId";
+import type { IShootDenormalized } from "@/models";
+import { and, eq } from "drizzle-orm";
+import { readShoots } from "./shootData";
 
-type ShootAccessParticipant = {
-  user?: Types.ObjectId | { _id?: Types.ObjectId | string } | null;
-};
+export async function getResumableShootId(shootId: string, userId: string): Promise<string | undefined> {
+  if (!isValidObjectId(shootId)) return undefined;
+
+  const [shoot] = await db
+    .select({ id: shoots.id })
+    .from(shoots)
+    .where(and(
+      eq(shoots.id, shootId.toLowerCase()),
+      eq(shoots.createdBy, userId),
+      eq(shoots.completed, false),
+    ));
+  return shoot?.id;
+}
 
 export const getShoot = async ({ shootId }: { shootId: string }) => {
-  await connectMongoose();
-
-  const shoot = await ShootDenormalized.findById(shootId)
-    .populate({
-      path: "participants.user",
-      select: "name",
-    })
-    .lean();
-
-  return formatResponse(shoot);
+  const [shoot] = await readShoots(eq(shoots.id, shootId.toLowerCase()));
+  return shoot ? formatResponse<IShootDenormalized>(shoot) : null;
 };
 
 export const getShootWithAccess = async ({
@@ -28,14 +32,7 @@ export const getShootWithAccess = async ({
   shootId: string;
   userId: string;
 }) => {
-  await connectMongoose();
-
-  const shoot = await ShootDenormalized.findById(shootId)
-    .populate({
-      path: "participants.user",
-      select: "name",
-    })
-    .lean();
+  const [shoot] = await readShoots(eq(shoots.id, shootId.toLowerCase()));
 
   if (!shoot) {
     return {
@@ -46,25 +43,10 @@ export const getShootWithAccess = async ({
     };
   }
 
-  const isCreator = shoot.createdBy.toString() === userId;
-  const isParticipant = shoot.participants.some(
-    (participant: IDenormalizedParticipant) => {
-      const participantUser = (participant as ShootAccessParticipant).user;
-
-      if (!participantUser) {
-        return false;
-      }
-
-      return participantUser instanceof Types.ObjectId
-        ? participantUser.toString() === userId
-        : participantUser._id?.toString() === userId;
-    },
-  );
-
   return {
     exists: true,
-    isCreator,
-    isParticipant,
+    isCreator: shoot.createdBy === userId,
+    isParticipant: shoot.participants.some(({ user }) => user?.id === userId),
     shoot,
   };
 };

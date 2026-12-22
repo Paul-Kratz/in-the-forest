@@ -2,17 +2,59 @@ import NextAuth, { type NextAuthConfig } from "next-auth";
 import type { NextRequest } from "next/server";
 import type { Session } from "next-auth";
 import Resend from "next-auth/providers/resend";
+import { createAuthAdapter } from "./authAdapter";
+import { db } from "./db";
 import { sendSignInEmail } from "./email/sendSignInEmail";
 
 jest.mock("next-auth", () => ({ __esModule: true, default: jest.fn(() => ({})) }));
 jest.mock("next-auth/providers/google", () => ({ __esModule: true, default: jest.fn() }));
 jest.mock("next-auth/providers/resend", () => ({ __esModule: true, default: jest.fn() }));
-jest.mock("@auth/mongodb-adapter", () => ({ MongoDBAdapter: jest.fn() }), { virtual: true });
-jest.mock("./db", () => ({ __esModule: true, default: {} }));
+jest.mock("./authAdapter", () => ({ createAuthAdapter: jest.fn(() => ({})) }));
+jest.mock("./db", () => ({ db: {} }));
 
 import "./auth";
 
 const config = jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig;
+
+it("uses the PostgreSQL adapter with database sessions", () => {
+  expect(createAuthAdapter).toHaveBeenCalledWith(db);
+  expect(config.adapter).toBe(jest.mocked(createAuthAdapter).mock.results[0].value);
+  expect(config.session?.strategy).toBe("database");
+});
+
+it("keeps archer identity while projecting out database-only session fields", async () => {
+  const user = {
+    id: "507f1f77bcf86cd799439012",
+    email: "archer@example.com",
+    name: "Archer",
+    image: null,
+    emailVerified: null,
+    userNumber: 1,
+  };
+  const expires = new Date("2099-01-01T00:00:00.000Z");
+  const session = { user, expires, sessionToken: "private-token", userId: user.id };
+
+  const sessionCallback = config.callbacks!.session!;
+  const result = await sessionCallback({ session, user } as unknown as Parameters<typeof sessionCallback>[0]);
+
+  expect(result).toEqual({
+    user: { id: user.id, name: user.name, email: user.email, image: null, userNumber: 1 },
+    expires: expires.toISOString(),
+  });
+});
+
+it("logs the authentication error type without its message or details", () => {
+  const logger = jest.spyOn(console, "error").mockImplementation(() => {});
+  const error = new Error("SQL parameters: private-token");
+  error.name = "AdapterError";
+
+  try {
+    config.logger!.error!(error);
+    expect(logger).toHaveBeenCalledWith("Authentication failed", "AdapterError");
+  } finally {
+    logger.mockRestore();
+  }
+});
 
 it("wires the branded email sender into the existing Resend provider", () => {
   expect(Resend).toHaveBeenCalledWith({

@@ -19,6 +19,7 @@ export const AccountSection = () => {
   const [error, setError] = useState<string | null>(null);
 
   const currentName = session?.user?.name ?? "";
+  const userNumber = session?.user?.userNumber;
 
   const startEditing = () => {
     setName(currentName);
@@ -101,9 +102,16 @@ export const AccountSection = () => {
 
   return (
     <div className="flex items-center justify-between gap-2 pr-4 pb-4 pl-5">
-      <span className="truncate text-lg font-semibold">
-        {currentName || "Unnamed archer"}
-      </span>
+      <div className="min-w-0">
+        <span className="block truncate text-lg font-semibold">
+          {currentName || "Unnamed archer"}
+        </span>
+        {typeof userNumber === "number" && (
+          <p className="text-xs text-muted-foreground">
+            User number {String(userNumber).padStart(3, "0")}
+          </p>
+        )}
+      </div>
       <IconButton
         variant="ghost"
         aria-label="Edit name"

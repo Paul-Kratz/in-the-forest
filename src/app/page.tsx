@@ -1,30 +1,29 @@
 import { SetupPage } from "@/components/pages/SetupPage";
 import { ACTIVE_SHOOT_COOKIE } from "@/constants";
-import { formatResponseArray } from "@/helpers/formatResponse";
+import { getResumableShootId } from "@/functions/getShoot";
+import { listUsers } from "@/functions/users";
 import { auth } from "@/lib/auth";
-import { connectMongoose } from "@/lib/mongoose";
 import { IUser } from "@/models";
-import { User } from "@/models/mongoose";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 
 export default async function Home() {
-  // Check if there is an active shoot to resume
   const cookieStore = await cookies();
-  const activeShootId = cookieStore.get(ACTIVE_SHOOT_COOKIE)?.value;
+  const cookieShootId = cookieStore.get(ACTIVE_SHOOT_COOKIE)?.value;
 
-  // Fetch list of users
   const session = await auth();
-  await connectMongoose();
+  if (!session?.user?.id) redirect("/login");
 
-  const users = formatResponseArray<IUser>(
-    await User.find({}, { name: 1 }).lean(),
-  );
+  const [users, activeShootId] = await Promise.all([
+    listUsers(),
+    cookieShootId ? getResumableShootId(cookieShootId, session.user.id) : undefined,
+  ]);
 
   return (
     <SetupPage
       activeShootId={activeShootId}
-      users={users}
-      currentUser={session?.user as IUser}
+      users={users as IUser[]}
+      currentUser={session.user as IUser}
     />
   );
 }

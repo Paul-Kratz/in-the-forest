@@ -2,9 +2,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { GateCode } from "./GateCode";
 
 const mockVerifyCode = jest.fn();
+const mockReplace = jest.fn();
 let mockPending = false;
 
 jest.mock("@/fonts/oswald", () => ({ oswald: { className: "oswald" } }));
+jest.mock("next/navigation", () => ({ useRouter: () => ({ replace: mockReplace }) }));
 jest.mock("@/hooks/queries", () => ({
   useVerifyAccessCode: () => ({ mutateAsync: mockVerifyCode, isPending: mockPending }),
 }));
@@ -14,6 +16,7 @@ beforeEach(() => {
   mockPending = false;
   mockVerifyCode.mockReset();
   mockVerifyCode.mockRejectedValue(new Error("Invalid access code"));
+  mockReplace.mockReset();
 });
 
 it("has one page heading and a labelled code field with a numeric keyboard hint", () => {
@@ -57,6 +60,15 @@ it("submits the entered code and trims surrounding whitespace", async () => {
   expect(mockVerifyCode).toHaveBeenCalledWith({ accessCode: "0123" });
 });
 
+it("replaces the route after the gate code is accepted", async () => {
+  mockVerifyCode.mockResolvedValue(undefined);
+  render(<GateCode />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Gate code" }), { target: { value: "1234" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enter" }));
+
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/"));
+});
+
 it("announces rejection, clears and focuses the field, and clears the error on editing", async () => {
   render(<GateCode />);
   const input = screen.getByRole("textbox", { name: "Gate code" });
@@ -64,6 +76,7 @@ it("announces rejection, clears and focuses the field, and clears the error on e
   fireEvent.click(screen.getByRole("button", { name: "Enter" }));
   const error = await screen.findByRole("alert");
   expect(error).toHaveTextContent("Incorrect gate code. Please try again.");
+  expect(mockReplace).not.toHaveBeenCalled();
   expect(input).toHaveValue("");
   expect(input).toHaveAttribute("aria-invalid", "true");
   expect(input.getAttribute("aria-describedby")).toContain(error.id);

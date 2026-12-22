@@ -3,6 +3,8 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { useGetParticipatedShoots } from "./queries";
 import { createTestShootData } from "@/testFixtures/shoot";
+import Cookies from "js-cookie";
+import { ACTIVE_SHOOT_COOKIE } from "@/constants";
 
 it("returns a recoverable error when no history data was loaded, then retries successfully", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -28,12 +30,17 @@ it("returns a recoverable error when no history data was loaded, then retries su
   }
 });
 
-it.each([true, false])("refreshes history only after a successful deletion (success=%s)", async (success) => {
+it.each([
+  [true, "shoot-1"], [true, "SHOOT-1"], [true, "shoot-2"], [false, "shoot-1"],
+] as const)("refreshes history and clears only a successfully deleted shoot (success=%s, active=%s)", async (success, activeId) => {
   const { queryClient } = await import("@/lib/queryClient");
   const { useDeleteShoot } = await import("./queries");
   queryClient.clear();
   const originalFetch = global.fetch;
   let shoots = [createTestShootData()];
+  Cookies.set(ACTIVE_SHOOT_COOKIE, activeId);
+  queryClient.setQueryData(["shoot", "shoot-1"], shoots[0]);
+  queryClient.setQueryData(["shoot", "shoot-2"], { id: "shoot-2" });
   const fetchMock = jest.fn(async (url: string, options?: RequestInit) => {
     if (options?.method === "DELETE") {
       expect(url).toBe("/api/shoot?shootId=shoot-1");
@@ -57,8 +64,12 @@ it.each([true, false])("refreshes history only after a successful deletion (succ
     });
     await waitFor(() => expect(result.current.history.trackedShoots).toHaveLength(success ? 0 : 1));
     expect(fetchMock).toHaveBeenCalledTimes(success ? 3 : 2);
+    expect(Cookies.get(ACTIVE_SHOOT_COOKIE)).toBe(success && activeId.toLowerCase() === "shoot-1" ? undefined : activeId);
+    expect(queryClient.getQueryData(["shoot", "shoot-1"])).toEqual(success ? undefined : shoots[0]);
+    expect(queryClient.getQueryData(["shoot", "shoot-2"])).toEqual({ id: "shoot-2" });
     unmount();
   } finally {
+    Cookies.remove(ACTIVE_SHOOT_COOKIE);
     global.fetch = originalFetch;
     queryClient.clear();
   }

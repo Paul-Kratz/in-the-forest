@@ -1,6 +1,7 @@
-import { connectMongoose } from "@/lib/mongoose";
-import { ShootDenormalized } from "@/models/mongoose";
-import { Types } from "mongoose";
+import { shoots } from "@/db/schema";
+import { db } from "@/lib/db";
+import { eq } from "drizzle-orm";
+import { lockOwnedShoot } from "./lockOwnedShoot";
 
 export const updateShoot = async ({
   shootId,
@@ -13,28 +14,28 @@ export const updateShoot = async ({
   notes?: string;
   completed?: boolean;
 }) => {
-  await connectMongoose();
+  return db.transaction(async (tx) => {
+    const id = await lockOwnedShoot(tx, shootId, userId);
+    const result = {
+      acknowledged: true,
+      matchedCount: 0,
+      modifiedCount: 0,
+      upsertedCount: 0,
+      upsertedId: null,
+    };
+    if (!id) return result;
 
-  const update: {
-    notes?: string;
-    completed?: boolean;
-    completedAt?: Date | null;
-  } = {};
+    const now = new Date();
+    await tx
+      .update(shoots)
+      .set({
+        notes,
+        completed,
+        completedAt: completed === undefined ? undefined : completed ? now : null,
+        updatedAt: now,
+      })
+      .where(eq(shoots.id, id));
 
-  if (notes !== undefined) {
-    update.notes = notes;
-  }
-
-  if (completed !== undefined) {
-    update.completed = completed;
-    update.completedAt = completed ? new Date() : null;
-  }
-
-  return ShootDenormalized.updateOne(
-    {
-      _id: new Types.ObjectId(shootId),
-      createdBy: new Types.ObjectId(userId),
-    },
-    { $set: update },
-  );
+    return { ...result, matchedCount: 1, modifiedCount: 1 };
+  });
 };

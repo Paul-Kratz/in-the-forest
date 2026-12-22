@@ -1,22 +1,18 @@
+import { participants, shoots } from "@/db/schema";
 import { formatResponseArray } from "@/helpers/formatResponse";
-import { connectMongoose } from "@/lib/mongoose";
-import { ShootDenormalized } from "@/models/mongoose";
-import { Types } from "mongoose";
-import type { IShootDenormalized } from "@/models";
 import { limitShootScoreDetails } from "@/helpers/shootScoreVisibility";
+import { db } from "@/lib/db";
+import type { IShootDenormalized } from "@/models";
+import { and, eq, exists } from "drizzle-orm";
+import { readShoots } from "./shootData";
 
 export const getParticipatedShoots = async (userId: string) => {
-  await connectMongoose();
-
-  const shoots = await ShootDenormalized.find({
-    "participants.user": new Types.ObjectId(userId),
-  })
-    .sort({ createdAt: -1 })
-    .populate({
-      path: "participants.user",
-      select: "name",
-    })
-    .lean();
-
-  return formatResponseArray<IShootDenormalized>(shoots).map(shoot => limitShootScoreDetails(shoot, userId));
+  const membership = db
+    .select({ id: participants.id })
+    .from(participants)
+    .where(and(eq(participants.shootId, shoots.id), eq(participants.userId, userId)));
+  const participatedShoots = await readShoots(exists(membership));
+  return formatResponseArray<IShootDenormalized>(participatedShoots).map(
+    (shoot) => limitShootScoreDetails(shoot, userId),
+  );
 };

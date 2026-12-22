@@ -27,7 +27,8 @@ export const ExitDialog = ({
   onOpenChange,
   onCloseAutoFocus,
 }: ExitDialogProps) => {
-  const [notes, setNotes] = useState(shoot.notes ?? "");
+  // An untouched field must never replace a newer note with a cached value.
+  const [notesDraft, setNotesDraft] = useState<string>();
   const [isOpen, setIsOpen] = useState(defaultOpen);
   const [openedAt, setOpenedAt] = useState<Date | null>(() => defaultOpen ? new Date() : null);
   const [isSaving, setIsSaving] = useState(false);
@@ -59,7 +60,7 @@ export const ExitDialog = ({
       setSaveError(null);
       await mutateAsync({
         shootId: shoot.id,
-        notes,
+        ...(notesDraft !== undefined && { notes: notesDraft }),
         completed: isShootFinished,
       });
       if (isShootFinished) Cookies.remove(ACTIVE_SHOOT_COOKIE);
@@ -80,6 +81,9 @@ export const ExitDialog = ({
         if (!isSaving) {
           if (open) {
             setOpenedAt(new Date());
+          } else {
+            setNotesDraft(undefined);
+            setSaveError(null);
           }
           setIsOpen(open);
           onOpenChange?.(open);
@@ -103,7 +107,14 @@ export const ExitDialog = ({
         </dl>
         <label className="block">
           <span className="mb-2 block text-sm font-semibold">Notes <span className="font-normal text-muted-foreground">(optional)</span></span>
-          <TextArea size="3" value={notes} disabled={isSaving} placeholder="Anything worth remembering?" className={`${scorebookStyles.field} min-h-24!`} onChange={(event) => setNotes(event.target.value)} />
+          <TextArea
+            size="3"
+            value={notesDraft ?? shoot.notes ?? ""}
+            disabled={isSaving}
+            placeholder="Anything worth remembering?"
+            className={`${scorebookStyles.field} min-h-24!`}
+            onChange={(event) => setNotesDraft(event.target.value)}
+          />
         </label>
         {saveError && <p role="alert" className="mt-4 text-sm text-red-800">{saveError}</p>}
         <div className="mt-6 grid grid-cols-2 gap-3">

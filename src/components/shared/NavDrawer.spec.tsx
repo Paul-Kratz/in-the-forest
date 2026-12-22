@@ -10,6 +10,7 @@ const mockDeleteAccount = jest.fn();
 const mockUpdateUsername = jest.fn();
 const mockCookiesRemove = jest.fn();
 let mockSessionName: string | null = "Paul";
+let mockSessionUserNumber: number | null | undefined;
 
 jest.mock("@/fonts/oswald", () => ({ oswald: { className: "oswald" } }));
 jest.mock("next/navigation", () => ({
@@ -17,7 +18,15 @@ jest.mock("next/navigation", () => ({
 }));
 jest.mock("next-auth/react", () => ({
   useSession: () => ({
-    data: { user: { id: "user-1", name: mockSessionName } },
+    data: {
+      user: {
+        id: "user-1",
+        name: mockSessionName,
+        ...(mockSessionUserNumber === undefined
+          ? {}
+          : { userNumber: mockSessionUserNumber }),
+      },
+    },
     update: mockSessionUpdate,
   }),
   signOut: (...args: unknown[]) => mockSignOut(...args),
@@ -40,6 +49,7 @@ jest.mock("@/hooks/queries", () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockSessionName = "Paul";
+  mockSessionUserNumber = undefined;
   mockSignOut.mockResolvedValue(undefined);
   mockDeleteAccount.mockResolvedValue(undefined);
 });
@@ -67,6 +77,28 @@ it("opens the drawer showing account, navigation and account actions", () => {
   expect(
     screen.getByRole("button", { name: "Delete account" }),
   ).toBeInTheDocument();
+});
+
+it.each([
+  [1, "User number 001"],
+  [23, "User number 023"],
+  [1000, "User number 1000"],
+])("shows user number %i with at least three digits", (number, label) => {
+  mockSessionUserNumber = number;
+  renderDrawer();
+  openDrawer();
+
+  expect(screen.getByText(label)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Edit name" }));
+  expect(screen.queryByText(label)).not.toBeInTheDocument();
+});
+
+it.each([undefined, null])("hides user number when unavailable (%s)", (number) => {
+  mockSessionUserNumber = number;
+  renderDrawer();
+  openDrawer();
+
+  expect(screen.queryByText(/User number/)).not.toBeInTheDocument();
 });
 
 it("navigates to history and trends and closes the drawer", () => {
