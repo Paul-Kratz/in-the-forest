@@ -1,6 +1,6 @@
 import { MAX_GUEST_NAME_LENGTH } from "@/helpers/participantDisplay";
 import { deleteUserAccount } from "@/functions/deleteUserAccount";
-import { listUsers, updateUserName } from "@/functions/users";
+import { listDirectoryUsers, updateUserName } from "@/functions/users";
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
@@ -15,7 +15,7 @@ export const GET = async () => {
   if (!session?.user?.id) return unauthorized();
 
   try {
-    return NextResponse.json(await listUsers());
+    return NextResponse.json(await listDirectoryUsers());
   } catch {
     console.error("Error listing users");
     return internalError();

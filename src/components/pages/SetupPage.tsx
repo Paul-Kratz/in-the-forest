@@ -16,7 +16,7 @@ import { useState } from "react";
 import Cookies from "js-cookie";
 import { AddUsernameDialog } from "@/components/pages/setup/AddUsernameDialog";
 import { ForestLoader } from "@/components/shared/ForestLoader";
-import { ParticipantsCard, SetupParticipant } from "./setup/ParticipantsCard";
+import { ParticipantsCard, SetupArcher, SetupParticipant } from "./setup/ParticipantsCard";
 import { ClubSelectorCard } from "./setup/ClubSelectorCard";
 import { scorebookTheme } from "../shared/scorebookTheme";
 import { oswald } from "@/fonts/oswald";
@@ -24,12 +24,13 @@ import { ScorebookHeader } from "../shared/ScorebookHeader";
 
 type SetupPageProps = {
   activeShootId?: string;
-  users: IUser[];
+  users: SetupArcher[];
+  companions?: SetupArcher[];
   currentUser: IUser;
 };
 
 const createRegisteredSetupParticipant = (
-  user: IUser,
+  user: SetupArcher,
   pegColor: string,
 ): SetupParticipant => ({
   id: user.id,
@@ -43,6 +44,7 @@ const createRegisteredSetupParticipant = (
 export function SetupPage({
   activeShootId,
   users,
+  companions = [],
   currentUser,
 }: SetupPageProps) {
   const [selectedClub, setSelectedClub] = useState("carrowmore");
@@ -179,13 +181,17 @@ export function SetupPage({
         throw new Error("Failed to create shoot");
       }
 
-      const newShoot = formatResponse<IShootDenormalized>(await response.json());
+      const newShoot = formatResponse<IShootDenormalized>(
+        await response.json(),
+      );
 
       Cookies.set(ACTIVE_SHOOT_COOKIE, newShoot.id);
 
       router.push(`/shoot/${newShoot.id}/1`);
     } catch {
-      setCreateError("The shoot couldn’t be started. Check your connection and try again.");
+      setCreateError(
+        "The shoot couldn’t be started. Check your connection and try again.",
+      );
     } finally {
       setIsCreatingShoot(false);
     }
@@ -198,12 +204,16 @@ export function SetupPage({
       radius="small"
       panelBackground="solid"
       style={scorebookTheme}
-      className="flex min-h-[var(--app-viewport-height,100dvh)] flex-col bg-background text-foreground"
+      className="flex min-h-(--app-viewport-height,100dvh) flex-col bg-background text-foreground"
     >
       <ScorebookHeader />
-      <main className={`mx-auto w-full max-w-2xl flex-1 px-5 pt-8 ${createError ? "pb-44" : "pb-28"} sm:flex-none sm:px-8 sm:pt-12 sm:pb-8 keyboard:pb-8`}>
+      <main
+        className={`mx-auto w-full max-w-2xl flex-1 px-5 pt-8 ${createError ? "pb-44" : "pb-28"} sm:flex-none sm:px-8 sm:pt-12 sm:pb-8 keyboard:pb-8`}
+      >
         <div className="mb-8">
-          <h1 className={`${oswald.className} text-4xl leading-tight font-normal`}>
+          <h1
+            className={`${oswald.className} text-4xl leading-tight font-normal`}
+          >
             New shoot
           </h1>
           <p className="mt-2 text-muted-foreground">
@@ -216,9 +226,7 @@ export function SetupPage({
           <section className="mb-8 border-l-2 border-primary pl-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="text-base font-semibold">
-                  Active shoot
-                </h2>
+                <h2 className="text-base font-semibold">Active shoot</h2>
                 <p className="text-sm text-muted-foreground">
                   Continue scoring your current round.
                 </p>
@@ -254,6 +262,7 @@ export function SetupPage({
             onRemoveParticipant={handleRemoveParticipant}
             participants={participants}
             users={users}
+            companions={companions}
             clubId={selectedClub}
           />
         </div>
@@ -261,7 +270,14 @@ export function SetupPage({
       </main>
       <footer className="keyboard:hidden fixed inset-x-0 bottom-0 z-10 border-t border-border bg-background px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:static sm:border-0 sm:px-8 sm:pt-0 sm:pb-12">
         <div className="mx-auto max-w-2xl sm:px-8">
-          {createError && <p role="alert" className="mb-3 text-sm leading-relaxed text-red-800">{createError}</p>}
+          {createError && (
+            <p
+              role="alert"
+              className="mb-3 text-sm leading-relaxed text-red-800"
+            >
+              {createError}
+            </p>
+          )}
           <Button
             type="button"
             onClick={createNewShoot}

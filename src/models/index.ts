@@ -359,6 +359,7 @@ export interface IUser {
   isGuest?: boolean;
   createdAt: Date;
   updatedAt: Date;
+  sharedShoots?: number;
 }
 
 export type ShootParticipantInput = {

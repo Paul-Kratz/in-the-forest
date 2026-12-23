@@ -19,6 +19,8 @@ import { Plus, Search, Trash2 } from "lucide-react";
 import { FormEvent } from "react";
 import { SetupSelect } from "./SetupSelect";
 
+export type SetupArcher = Pick<IUser, "id" | "name" | "email" | "userNumber">;
+
 export type SetupParticipant = {
   id: string;
   userId?: string;
@@ -42,7 +44,8 @@ type ParticipantsCardProps = {
   onArcherQueryChange: (query: string) => void;
   onRemoveParticipant: (participantId: string) => void;
   participants: SetupParticipant[];
-  users: IUser[];
+  users: SetupArcher[];
+  companions: SetupArcher[];
   clubId: string;
 };
 
@@ -57,6 +60,7 @@ export function ParticipantsCard({
   onRemoveParticipant,
   participants,
   users,
+  companions,
   clubId,
 }: ParticipantsCardProps) {
   const currentUserId = currentUser.id;
@@ -70,20 +74,30 @@ export function ParticipantsCard({
         (participant) => (participant.userId ?? participant.id) === user.id,
       ),
   );
+  const availableCompanions = companions.filter((companion) =>
+    availableUsers.some((user) => user.id === companion.id),
+  );
+  const numberQuery = normalizedQuery.match(/^#?(\d+)$/)?.[1];
   const matchingUsers =
     normalizedQuery.length === 0
       ? []
       : availableUsers
-          .filter((user) =>
-            normalizeParticipantName(
-              getParticipantDisplayName(
-                user,
-                currentUserId === getParticipantUserId(user),
-              ),
-            ).includes(normalizedQuery),
+          .filter(
+            (user) =>
+              normalizeParticipantName(
+                getParticipantDisplayName(
+                  user,
+                  currentUserId === getParticipantUserId(user),
+                ),
+              ).includes(normalizedQuery) ||
+              (numberQuery &&
+                user.userNumber?.toString().padStart(3, "0").includes(numberQuery)),
           )
           .slice(0, 4);
-  const exactMatch = availableUsers.find(
+  const numberMatch = numberQuery
+    ? users.find((user) => user.userNumber === Number(numberQuery))
+    : undefined;
+  const nameMatch = availableUsers.find(
     (user) =>
       normalizeParticipantName(
         getParticipantDisplayName(
@@ -92,12 +106,18 @@ export function ParticipantsCard({
         ),
       ) === normalizedQuery,
   );
+  const exactMatch =
+    numberMatch && availableUsers.includes(numberMatch) &&
+    (normalizedQuery.startsWith("#") || !nameMatch)
+      ? numberMatch
+      : nameMatch;
   const guestNameTooLong =
     !exactMatch && archerQuery.trim().length > MAX_GUEST_NAME_LENGTH;
   const canAddGuest =
     archerQuery.trim().length > 0 &&
     archerQuery.trim().length <= MAX_GUEST_NAME_LENGTH &&
     !exactMatch &&
+    !numberMatch &&
     !selectedParticipants.some(
       (participant) =>
         normalizeParticipantName(
@@ -166,7 +186,9 @@ export function ParticipantsCard({
               placeholder="Archer name"
               autoComplete="off"
               aria-invalid={guestNameTooLong}
-              aria-describedby="archer-search-help"
+              aria-describedby={
+                guestNameTooLong ? "archer-search-help" : undefined
+              }
               value={archerQuery}
             />
           </div>
@@ -182,15 +204,15 @@ export function ParticipantsCard({
             Add
           </Button>
         </div>
-        <p
-          id="archer-search-help"
-          role={guestNameTooLong ? "alert" : undefined}
-          className={`text-sm ${guestNameTooLong ? "text-red-800" : "text-muted-foreground"}`}
-        >
-          {guestNameTooLong
-            ? `Guest names must be ${MAX_GUEST_NAME_LENGTH} characters or fewer.`
-            : "Find a member or add a guest."}
-        </p>
+        {guestNameTooLong && (
+          <p
+            id="archer-search-help"
+            role="alert"
+            className="text-sm text-red-800"
+          >
+            Guest names must be {MAX_GUEST_NAME_LENGTH} characters or fewer.
+          </p>
+        )}
 
         {archerQuery.trim() && hasSuggestions && (
           <div className="divide-y divide-border rounded-md border border-input bg-card">
@@ -209,7 +231,7 @@ export function ParticipantsCard({
                   )}
                 </span>
                 <span className="shrink-0 text-sm text-muted-foreground">
-                  Member
+                  #{String(user.userNumber).padStart(3, "0")}
                 </span>
               </button>
             ))}
@@ -227,11 +249,44 @@ export function ParticipantsCard({
         )}
       </form>
 
+      {!normalizedQuery && availableCompanions.length > 0 && (
+        <div
+          role="group"
+          aria-label="Frequent companions"
+          className="mt-2 flex gap-2 overflow-x-auto overscroll-x-contain [scrollbar-width:thin]"
+        >
+          {availableCompanions.map((companion) => {
+            const name = getParticipantDisplayName(companion, false);
+            const firstName = companion.name?.trim().split(/\s+/)[0] || name;
+
+            return (
+              <button
+                key={companion.id}
+                type="button"
+                aria-label={`Add ${name}`}
+                title={name}
+                disabled={disabled}
+                onClick={() => addRegisteredParticipant(companion.id)}
+                className="group flex min-h-11 shrink-0 cursor-pointer items-center rounded-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex items-center gap-1.5 rounded-full border border-primary/15 bg-primary/8 py-1 pr-2 pl-2 text-primary group-hover:bg-primary/15 group-active:bg-primary/20"
+                >
+                  <span className="max-w-32 truncate text-sm font-medium">
+                    {firstName}
+                  </span>
+                  <Plus className="size-3.5" strokeWidth={2.5} />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {participants.length > 0 && (
         <div className="mt-4 mb-1 grid grid-cols-[minmax(0,1fr)_4rem] items-center gap-3">
-          <h3 className="text-sm font-medium text-muted-foreground">
-            Name
-          </h3>
+          <h3 className="text-sm font-medium text-muted-foreground">Name</h3>
           <h3 className="w-16 text-center text-sm font-medium text-muted-foreground">
             Peg
           </h3>

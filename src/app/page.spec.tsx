@@ -4,7 +4,10 @@ jest.mock("@/lib/auth", () => ({
   }),
 }));
 jest.mock("@/functions/users", () => ({
-  listUsers: jest.fn().mockResolvedValue([{ id: "2", name: "Teammate" }]),
+  listUsers: jest.fn().mockResolvedValue({
+    users: [{ id: "2", name: "Teammate" }],
+    companions: [{ id: "2", name: "Teammate", sharedShoots: 2 }],
+  }),
 }));
 const mockCookieGet = jest.fn();
 jest.mock("@/functions/getShoot", () => ({
@@ -27,6 +30,7 @@ jest.mock("@/components/pages/SetupPage", () => ({
 }));
 
 import Home from "./page";
+import { listUsers } from "@/functions/users";
 import { getResumableShootId } from "@/functions/getShoot";
 
 describe("Home Page", () => {
@@ -60,9 +64,13 @@ describe("Home Page", () => {
     expect((await Home()).props.activeShootId).toBeUndefined();
   });
 
-  it("passes the archer directory and the current user to setup", async () => {
+  it("passes the archer directory and the current user's companions to setup", async () => {
     const result = await Home();
 
+    expect(listUsers).toHaveBeenCalledWith("1");
+    expect(result.props.companions).toEqual([
+      { id: "2", name: "Teammate", sharedShoots: 2 },
+    ]);
     expect(result.props.users).toEqual([{ id: "2", name: "Teammate" }]);
     expect(result.props.currentUser).toEqual({
       id: "1",

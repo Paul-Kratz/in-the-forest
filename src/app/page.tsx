@@ -14,15 +14,20 @@ export default async function Home() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
 
-  const [users, activeShootId] = await Promise.all([
-    listUsers(),
-    cookieShootId ? getResumableShootId(cookieShootId, session.user.id) : undefined,
+  const [usersInfo, activeShootId] = await Promise.all([
+    listUsers(session.user.id),
+    cookieShootId
+      ? getResumableShootId(cookieShootId, session.user.id)
+      : undefined,
   ]);
+
+  const { users, companions } = usersInfo;
 
   return (
     <SetupPage
       activeShootId={activeShootId}
-      users={users as IUser[]}
+      users={users}
+      companions={companions}
       currentUser={session.user as IUser}
     />
   );

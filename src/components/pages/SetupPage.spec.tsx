@@ -96,6 +96,84 @@ describe("SetupPage", () => {
     });
   });
 
+  it("adds a frequent companion as a member and restores the shortcut on removal", async () => {
+    const companion = { ...mockUsers[1], name: "Bob Lee Taylor" };
+    render(
+      <SetupPage
+        users={[mockCurrentUser, companion]}
+        companions={[companion]}
+        currentUser={mockCurrentUser}
+      />,
+    );
+
+    const add = screen.getByRole("button", { name: "Add Bob Lee Taylor" });
+    expect(add).toHaveTextContent(/^Bob$/);
+    expect(add).toHaveAttribute("title", "Bob Lee Taylor");
+    expect(screen.queryByText("Find a member or add a guest.")).toBeNull();
+    fireEvent.click(add);
+    expect(screen.queryByRole("group", { name: "Frequent companions" })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Peg for Bob Lee Taylor" }))
+      .toHaveTextContent("Red peg");
+    expect(global.fetch).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Bob Lee Taylor" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Bob Lee Taylor" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start Shoot" }));
+    await waitFor(() => expect(mockPush).toHaveBeenCalled());
+    expect(JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body).participants)
+      .toEqual([
+        { userId: "user-1", pegColor: "red" },
+        { userId: "user-2", pegColor: "red" },
+      ]);
+  });
+
+  it("keeps search and companion suggestions in sync", () => {
+    render(
+      <SetupPage users={mockUsers} companions={mockUsers} currentUser={mockCurrentUser} />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Add Alice" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add Bob" })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Add archer by name"), {
+      target: { value: "Bob" },
+    });
+    expect(screen.queryByRole("button", { name: "Add Bob" })).toBeNull();
+    fireEvent.click(screen.getByText("Bob"));
+    expect(screen.queryByRole("group", { name: "Frequent companions" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove Bob" })).toBeEnabled();
+  });
+
+  it.each(["7", "007", "#007"])("adds a registered archer by number %s", (query) => {
+    const member = { ...mockUsers[1], userNumber: 7 };
+    render(
+      <SetupPage users={[mockCurrentUser, member]} currentUser={mockCurrentUser} />,
+    );
+
+    const input = screen.getByLabelText("Add archer by name");
+    fireEvent.change(input, { target: { value: query } });
+    expect(screen.getByText("#007")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add archer" }));
+    expect(screen.getByRole("button", { name: "Remove Bob" })).toBeEnabled();
+    fireEvent.change(input, { target: { value: query } });
+    expect(screen.getByRole("button", { name: "Add archer" })).toBeDisabled();
+  });
+
+  it("prefers an exact numeric name unless the member number has a # prefix", () => {
+    const members = [
+      { ...mockUsers[1], userNumber: 7 },
+      { ...mockUsers[1], id: "user-3", name: "007", userNumber: 8 },
+    ];
+    render(<SetupPage users={members} currentUser={mockCurrentUser} />);
+    const input = screen.getByLabelText("Add archer by name");
+    fireEvent.change(input, { target: { value: "007" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add archer" }));
+    expect(screen.getByRole("button", { name: "Remove 007" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove 007" }));
+    fireEvent.change(input, { target: { value: "#007" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add archer" }));
+    expect(screen.getByRole("button", { name: "Remove Bob" })).toBeEnabled();
+  });
+
   it("shows a resume action when there is an active shoot", () => {
     render(
       <SetupPage
@@ -233,6 +311,7 @@ describe("SetupPage", () => {
     expect(search).toHaveAttribute("aria-describedby", screen.getByRole("alert").id);
     fireEvent.change(search, { target: { value: "Charlie" } });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(search).not.toHaveAttribute("aria-describedby");
     expect(search).toHaveAttribute("aria-invalid", "false");
     expect(screen.getByRole("button", { name: "Add archer" })).toBeEnabled();
   });
@@ -264,11 +343,14 @@ describe("SetupPage", () => {
         finishCreate = resolve;
       }),
     );
-    render(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
+    render(
+      <SetupPage users={mockUsers} companions={[mockUsers[1]]} currentUser={mockCurrentUser} />,
+    );
 
     const start = screen.getByRole("button", { name: "Start Shoot" });
     fireEvent.click(start);
     expect(start).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add Bob" })).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Club" })).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Peg for Alice" })).toBeDisabled();
     expect(screen.getByLabelText("Add archer by name")).toBeDisabled();
