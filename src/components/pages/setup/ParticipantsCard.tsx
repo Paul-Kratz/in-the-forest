@@ -78,7 +78,7 @@ export function ParticipantsCard({
     availableUsers.some((user) => user.id === companion.id),
   );
   const numberQuery = normalizedQuery.match(/^#?(\d+)$/)?.[1];
-  const matchingUsers =
+  const partialMatches =
     normalizedQuery.length === 0
       ? []
       : availableUsers
@@ -111,6 +111,9 @@ export function ParticipantsCard({
     (normalizedQuery.startsWith("#") || !nameMatch)
       ? numberMatch
       : nameMatch;
+  const matchingUsers = exactMatch
+    ? [exactMatch, ...partialMatches.filter((user) => user.id !== exactMatch.id)].slice(0, 4)
+    : partialMatches;
   const guestNameTooLong =
     !exactMatch && archerQuery.trim().length > MAX_GUEST_NAME_LENGTH;
   const canAddGuest =

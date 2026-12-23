@@ -158,6 +158,25 @@ describe("SetupPage", () => {
     expect(screen.getByRole("button", { name: "Add archer" })).toBeDisabled();
   });
 
+  it.each(["7", "#0007"])("shows the member submitted by %s first and only once", (query) => {
+    const members = [17, 27, 37, 47, 7].map((userNumber) => ({
+      ...mockUsers[1],
+      id: `user-${userNumber}`,
+      name: `Archer ${userNumber}`,
+      userNumber,
+    }));
+    render(<SetupPage users={members} currentUser={mockCurrentUser} />);
+    const input = screen.getByLabelText("Add archer by name");
+    fireEvent.change(input, { target: { value: query } });
+
+    const results = screen.getAllByText(/^#\d+$/);
+    expect(results[0]).toHaveTextContent("#007");
+    expect(screen.getAllByText("#007")).toHaveLength(1);
+    expect(results.length).toBeLessThanOrEqual(4);
+    fireEvent.submit(input.closest("form")!);
+    expect(screen.getByRole("button", { name: "Remove Archer 7" })).toBeEnabled();
+  });
+
   it("prefers an exact numeric name unless the member number has a # prefix", () => {
     const members = [
       { ...mockUsers[1], userNumber: 7 },
