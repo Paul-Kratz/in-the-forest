@@ -38,7 +38,12 @@ export const GET = async (
     }
 
     const shoot = formatResponse<IShootDenormalized>(access.shoot);
-    return NextResponse.json(limitShootScoreDetails(shoot, session.user.id), { status: 200 });
+    return NextResponse.json(limitShootScoreDetails(shoot, session.user.id), {
+      headers: {
+        "Cache-Control": "private, no-store",
+        ...(access.isCreator && { "X-Score-Sync": "1" }),
+      },
+    });
   } catch {
     console.error("Error fetching shoot");
 

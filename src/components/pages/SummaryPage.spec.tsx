@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SummaryPage } from "./SummaryPage";
+import { ScoreQueueError } from "@/functions/localDb";
 import { createTestShootData, testUser } from "@/testFixtures/shoot";
 import type { IShootDenormalized } from "@/models";
 import { Shoot } from "@/models";
@@ -199,11 +200,20 @@ it("keeps a failed deletion open for retry, then returns to refreshed history", 
   expect(await screen.findByRole("alert")).toHaveTextContent("could not be deleted");
   expect(mockReplace).not.toHaveBeenCalled();
   expect(mockRefresh).not.toHaveBeenCalled();
-  expect(mockDelete).toHaveBeenCalledWith("shoot-1");
+  expect(mockDelete).toHaveBeenCalledWith({ shootId: "shoot-1", expectedVersion: createTestShootData().__v });
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete shoot" }));
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/history"));
   expect(mockRefresh).toHaveBeenCalledTimes(1);
   expect(mockDelete).toHaveBeenCalledTimes(2);
+});
+
+it("explains why pending local scores prevent deletion", async () => {
+  mockDelete.mockRejectedValueOnce(new ScoreQueueError("This shoot has pending scores saved only on this device."));
+  renderSummary();
+  fireEvent.click(screen.getByRole("button", { name: "Delete shoot" }));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete shoot" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("pending scores saved only on this device");
+  expect(mockReplace).not.toHaveBeenCalled();
 });
 
 it("locks confirmation and cancellation while deletion is pending", () => {

@@ -24,6 +24,7 @@ export default async function ShootSession({ params }: ShootSessionProps) {
     <ShootPage
       currentStation={currentStation}
       currentUser={authData?.user as IUser}
+      sessionExpires={authData?.expires}
       shootId={shootId}
     />
   );

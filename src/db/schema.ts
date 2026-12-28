@@ -92,6 +92,7 @@ export const shoots = pgTable(
     id: id(),
     schemaVersion: integer("schema_version").notNull().default(1),
     version: integer("version").notNull().default(0),
+    lastMutationId: text("last_mutation_id"),
     // A shared shoot retains its historical creator even after account deletion.
     createdBy: text("created_by").notNull(),
     clubId: text("club_id").notNull(),

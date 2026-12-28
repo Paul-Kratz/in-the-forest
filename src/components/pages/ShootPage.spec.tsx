@@ -1,70 +1,81 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ShootPage } from "./ShootPage";
 import ShootSession from "@/app/shoot/[shootId]/[roundNumber]/page";
-
-jest.mock("@/lib/auth", () => ({
-  auth: jest.fn().mockResolvedValue({ user: { id: "user-1", name: "Alice" } }),
-}));
+import type { LocalShoot } from "@/db/localDb";
 import type { IShootDenormalized, IUser, ShootParticipant } from "@/models";
 
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
 const mockRefetch = jest.fn();
+const mockSaveLocalScore = jest.fn();
+const mockSavePosition = jest.fn();
 let mockLoading = false;
+let mockFetchedAfterMount = true;
 let mockError = false;
-const mockUpdateScore = jest.fn();
-let mockIsPending = false;
+let mockLocalShoot: LocalShoot | null = null;
+let mockPendingCount = 0;
+let mockObservedCommit: number | undefined;
+const mockSync = jest.fn();
+let mockHasLock = true;
+let mockReadFailed = false;
 
-it("keeps loading and failed retrieval inside the scorebook and offers retry/navigation", () => {
-  mockLoading = true;
-  const props = { currentUser: { id: "user-1" } as IUser, shootId: "shoot-1", currentStation: 1 };
-  const { rerender } = render(<ShootPage {...props} />);
-  expect(screen.getByRole("status", { name: "Loading shoot" })).toBeInTheDocument();
-  mockLoading = false;
-  mockError = true;
-  rerender(<ShootPage {...props} />);
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(mockRefetch).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole("button", { name: "Back to setup" }));
-  expect(mockPush).toHaveBeenCalledWith("/");
-});
+jest.mock("next-auth/react", () => ({
+  useSession: () => ({ data: { user: { id: "user-1" } }, status: "authenticated" }),
+}));
+
+jest.mock("@/lib/auth", () => ({
+  auth: jest.fn().mockResolvedValue({ user: { id: "user-1", name: "Alice" } }),
+}));
 
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({
-    replace: mockReplace,
-    push: mockPush,
-  }),
+  useRouter: () => ({ replace: mockReplace, push: mockPush }),
 }));
 
 jest.mock("@/fonts/oswald", () => ({ oswald: { className: "font-oswald" } }));
 
 jest.mock("@radix-ui/themes", () => ({
   Theme: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Button: ({
-    children,
-    ...props
-  }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button type="button" {...props}>
-      {children}
-    </button>
+  Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+    <button type="button" {...props}>{children}</button>
   ),
-  ScrollArea: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
+  ScrollArea: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
 jest.mock("@/hooks/queries", () => ({
-  useGetShoot: () => ({ data: mockShootData, isLoading: mockLoading, isError: mockError, refetch: mockRefetch }),
-  useUpdateScore: () => ({
-    mutateAsync: mockUpdateScore,
-    isPending: mockIsPending,
+  useGetShoot: () => ({
+    data: { shoot: mockShootData, local: mockLocalShoot },
+    isFetchedAfterMount: mockFetchedAfterMount,
+    isFetching: !mockFetchedAfterMount,
+    isLoading: mockLoading,
+    isError: mockError,
+    refetch: mockRefetch,
   }),
   useDeleteAccount: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useUpdateUsername: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
 
+jest.mock("dexie-react-hooks", () => ({
+  useLiveQuery: (_read: unknown, [, , commit, editable]: unknown[]) => mockReadFailed ? null : mockLocalShoot && ({
+    local: mockLocalShoot, pending: mockPendingCount > 0, commit: mockObservedCommit ?? commit, editable,
+  }),
+}));
+
+jest.mock("@/hooks/useScoreSync", () => ({
+  useScoreSync: (id?: string) => id && mockHasLock ? { syncNow: mockSync } : {},
+}));
+
+jest.mock("@/functions/localDb", () => ({
+  ScoreQueueError: class extends Error {},
+  savePosition: (...args: unknown[]) => mockSavePosition(...args),
+  saveLocalScore: (...args: unknown[]) => mockSaveLocalScore(...args),
+}));
+
+jest.mock("./shoot/ScoreRecovery", () => ({ ScoreRecovery: () => <button>Review scores</button> }));
+
 jest.mock("./shoot/OptionsDropdown", () => ({
-  OptionsDropdown: () => <button type="button">Options</button>,
+  OptionsDropdown: ({ disableExit }: { disableExit?: boolean }) => (
+    <button type="button" disabled={disableExit}>Options</button>
+  ),
 }));
 
 jest.mock("@/components/shared/NavDrawer", () => ({
@@ -72,15 +83,16 @@ jest.mock("@/components/shared/NavDrawer", () => ({
 }));
 
 jest.mock("./shoot/ParticipantSelector", () => ({
-  ParticipantSelector: ({ selectedParticipantId, participants, onSelect }: {
+  ParticipantSelector: ({ selectedParticipantId, participants, onSelect, disabled }: {
     selectedParticipantId: string;
     participants: ShootParticipant[];
     onSelect: (id: string) => void;
+    disabled?: boolean;
   }) => (
     <div>
       <span data-testid="selected-participant">{selectedParticipantId}</span>
       {participants.map((participant) => (
-        <button key={participant.id} onClick={() => onSelect(participant.id)}>
+        <button key={participant.id} disabled={disabled} onClick={() => onSelect(participant.id)}>
           Select {participant.displayName}
         </button>
       ))}
@@ -89,7 +101,11 @@ jest.mock("./shoot/ParticipantSelector", () => ({
 }));
 
 jest.mock("./shoot/ScorePanel", () => ({
-  ScorePanel: ({ onSetScore, onClear, disabled }: { onSetScore: (score: number) => void; onClear: () => void; disabled: boolean }) => (
+  ScorePanel: ({ onSetScore, onClear, disabled }: {
+    onSetScore: (score: number) => void;
+    onClear: () => void;
+    disabled: boolean;
+  }) => (
     <div>
       <button type="button" disabled={disabled} onClick={() => onSetScore(20)}>Score 20</button>
       <button type="button" disabled={disabled} onClick={() => onSetScore(0)}>Miss</button>
@@ -99,13 +115,13 @@ jest.mock("./shoot/ScorePanel", () => ({
 }));
 
 jest.mock("./shoot/StationNavigationCard", () => ({
-  StationNavigationCard: ({ onStationChange }: { onStationChange: (station: number) => void }) => (
-    <button onClick={() => onStationChange(2)}>Next station</button>
+  StationNavigationCard: ({ onStationChange, disabled }: { onStationChange: (station: number) => void; disabled?: boolean }) => (
+    <button disabled={disabled} onClick={() => onStationChange(2)}>Next station</button>
   ),
 }));
 
 jest.mock("./shoot/ExitDialog", () => ({
-  ExitDialog: () => <button type="button">Finish shoot</button>,
+  ExitDialog: ({ triggerComponent }: { triggerComponent: React.ReactNode }) => triggerComponent,
 }));
 
 const user: IUser = {
@@ -118,6 +134,7 @@ const user: IUser = {
 
 const mockShoot: IShootDenormalized = {
   id: "shoot-1",
+  __v: 0,
   schemaVersion: 1,
   createdAt: new Date("2026-01-01"),
   updatedAt: new Date("2026-01-01"),
@@ -131,28 +148,45 @@ const mockShoot: IShootDenormalized = {
   participantCount: 1,
   scoredCount: 0,
   totalScoreSlots: 10,
-  participants: [
-    {
-      id: "participant-1",
-      user: { id: "user-1", name: "Alice" },
-      guestName: null,
-      guestNameNormalized: null,
-      pegColor: "red",
-      joinedAt: new Date("2026-01-01"),
-      scores: [{ roundNumber: 1, score: null, scoredAt: null }],
-      totalScore: 0,
-      scoredCount: 0,
-    },
-  ],
+  participants: [{
+    id: "participant-1",
+    user: { id: "user-1", name: "Alice" },
+    guestName: null,
+    guestNameNormalized: null,
+    pegColor: "red",
+    joinedAt: new Date("2026-01-01"),
+    scores: [{ roundNumber: 1, score: null, scoredAt: null }],
+    totalScore: 0,
+    scoredCount: 0,
+  }],
 };
 
 let mockShootData = mockShoot;
 
+const localFor = (shoot = mockShootData, selectedParticipantId: string | null = "participant-1", currentStation = 1): LocalShoot => ({
+  id: shoot.id,
+  userId: user.id,
+  shoot,
+  currentStation,
+  selectedParticipantId,
+  syncVersion: 1,
+});
+
 beforeEach(() => {
+  jest.clearAllMocks();
   mockLoading = false;
+  mockHasLock = true;
+  mockReadFailed = false;
+  mockFetchedAfterMount = true;
   mockError = false;
   mockShootData = mockShoot;
-  mockIsPending = false;
+  mockLocalShoot = localFor();
+  mockPendingCount = 0;
+  mockObservedCommit = undefined;
+  mockSaveLocalScore.mockResolvedValue(undefined);
+  mockSavePosition.mockImplementation(async (_id, _user, currentStation, selectedParticipantId) => {
+    mockLocalShoot = localFor(mockShootData, selectedParticipantId, currentStation);
+  });
 });
 
 const createGroupShoot = (): IShootDenormalized => ({
@@ -169,183 +203,289 @@ const createGroupShoot = (): IShootDenormalized => ({
   })),
 });
 
-describe("ShootPage score save failures", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    sessionStorage.clear();
-    mockUpdateScore.mockRejectedValue(new Error("Network failed"));
-  });
-
-  it("restores the failed archer at the same station when saving fails", async () => {
-    mockShootData = createGroupShoot();
-    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
-
-    fireEvent.click(screen.getByText("Score 20"));
-
-    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-3");
-    expect(mockReplace).not.toHaveBeenCalled();
-
-    await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "That score did not save.",
-      );
-      expect(mockReplace).toHaveBeenLastCalledWith("/shoot/shoot-1/1");
-    });
-    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-1");
-    expect(sessionStorage.getItem("score-save-error:shoot-1")).toContain(
-      "participant-1",
-    );
-  });
-
-  it.each(["history", "another shoot"])("does not redirect after leaving for %s during a failed save", async (destination) => {
-    let rejectSave!: (error: Error) => void;
-    mockUpdateScore.mockReturnValueOnce(new Promise((_, reject) => { rejectSave = reject; }));
-    const page = render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
-    fireEvent.click(screen.getByText("Score 20"));
-    if (destination === "history") {
-      page.unmount();
-    } else {
-      mockShootData = { ...mockShoot, id: "shoot-2" };
-      page.rerender(<ShootPage currentStation={1} currentUser={user} shootId="shoot-2" />);
-    }
-
-    rejectSave(new Error("Network failed"));
-    await waitFor(() => expect(sessionStorage.getItem("score-save-error:shoot-1")).toContain("participant-1"));
-    expect(mockReplace).not.toHaveBeenCalled();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("shows a stored save failure after route remount", async () => {
-    sessionStorage.setItem(
-      "score-save-error:shoot-1",
-      JSON.stringify({
-        message:
-          "That score did not save. Check your signal and tap the score again.",
-        participantId: "participant-1",
-        station: 1,
-      }),
-    );
-
-    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
-
-    await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "That score did not save.",
-      );
-    });
-    expect(sessionStorage.getItem("score-save-error:shoot-1")).toBeNull();
-  });
+it("keeps loading and failed retrieval inside the scorebook and offers retry/navigation", () => {
+  mockLoading = true;
+  const props = { currentUser: user, shootId: "shoot-1", currentStation: 1 };
+  const { rerender } = render(<ShootPage {...props} />);
+  expect(screen.getByRole("status", { name: "Loading shoot" })).toBeInTheDocument();
+  mockLoading = false;
+  mockHasLock = true;
+  mockError = true;
+  rerender(<ShootPage {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(mockRefetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Back to setup" }));
+  expect(mockPush).toHaveBeenCalledWith("/");
 });
 
-
-describe("ShootPage scoring progression", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    sessionStorage.clear();
-    mockIsPending = false;
-    mockUpdateScore.mockResolvedValue(undefined);
+describe("ShootPage local-first scoring", () => {
+  it("does not display cached scores while access is being checked", () => {
+    mockFetchedAfterMount = false;
+    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    expect(screen.getByRole("status", { name: "Loading shoot" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Score 20" })).not.toBeInTheDocument();
   });
 
-  it("saves a solo miss as zero without leaving the archer or station", () => {
-    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
-    fireEvent.click(screen.getByRole("button", { name: "Miss" }));
-    expect(mockUpdateScore).toHaveBeenCalledWith({ shootId: "shoot-1", participantId: "participant-1", roundNumber: 1, score: 0 });
-    expect(mockReplace).not.toHaveBeenCalled();
+  it("opens a linked station and resets the previous station’s archer", async () => {
+    mockShootData = createGroupShoot();
+    mockLocalShoot = localFor(mockShootData, "participant-2", 1);
+    render(<ShootPage currentStation={2} currentUser={user} shootId="shoot-1" />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Score 20" })).toBeEnabled());
+    expect(mockSavePosition).toHaveBeenCalledWith("shoot-1", user.id, 2, null);
     expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-1");
   });
 
-  it("moves past scored archers, then stays on the final archer at this station", () => {
+  it("resumes at the saved station and archer without writing a new position", () => {
     mockShootData = createGroupShoot();
-    const { rerender } = render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Score 20" }));
-    expect(mockUpdateScore).toHaveBeenLastCalledWith({ shootId: "shoot-1", participantId: "participant-1", roundNumber: 1, score: 20 });
-    // Bob already has a miss recorded, so the next archer is Carol.
-    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-3");
-    expect(mockReplace).not.toHaveBeenCalled();
-
-    // Reflect the saved score returned by the query cache.
-    mockShootData = {
-      ...mockShootData,
-      participants: mockShootData.participants.map((participant) => ({
-        ...participant,
-        scores: participant.scores.map((score) => participant.id === "participant-1" && score.roundNumber === 1 ? { ...score, score: 20 } : score),
-      })),
-    };
-    rerender(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
-    fireEvent.click(screen.getByRole("button", { name: "Miss" }));
-    expect(mockUpdateScore).toHaveBeenLastCalledWith({ shootId: "shoot-1", participantId: "participant-3", roundNumber: 1, score: 0 });
-    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-3");
-    expect(mockReplace).not.toHaveBeenCalled();
+    mockLocalShoot = localFor(mockShootData, "participant-2", 2);
+    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" resume />);
+    expect(screen.getByRole("heading", { name: "Station 2" })).toBeInTheDocument();
+    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-2");
+    expect(mockSavePosition).not.toHaveBeenCalled();
   });
 
-  it("keeps the selected archer when editing a fully scored station", () => {
-    const group = createGroupShoot();
-    mockShootData = {
-      ...group,
-      participants: group.participants.map((participant) => ({
-        ...participant,
-        scores: participant.scores.map((score) => score.roundNumber === 1 ? { ...score, score: 20 } : score),
-      })),
-    };
-    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
-    expect(screen.getByRole("heading", { name: "Alice (you)" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Select Bob" }));
-    expect(screen.getByRole("heading", { name: "Bob" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Alice (you)" })).not.toBeInTheDocument();
+  it("advances only after the local score commit completes, including a miss", async () => {
+    mockShootData = createGroupShoot();
+    mockLocalShoot = localFor(mockShootData);
+    let commit!: () => void;
+    mockSaveLocalScore.mockReturnValueOnce(new Promise<void>((resolve) => { commit = resolve; }));
+    const page = render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Miss" }));
+    expect(screen.queryByText("Saving score…")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Score 20" }));
+    expect(mockSaveLocalScore).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-1");
+    expect(screen.getByRole("button", { name: "Select Bob" })).toBeDisabled();
+    expect(mockSaveLocalScore).toHaveBeenCalledWith(expect.objectContaining({
+      shootId: "shoot-1", userId: "user-1", participantId: "participant-1", roundNumber: 1, score: 0,
+    }));
+
+    mockObservedCommit = 0;
+    commit();
+    await waitFor(() => expect(mockSync).toHaveBeenCalledTimes(1));
+    // The write committed, but Dexie is still displaying the previous archer.
+    fireEvent.click(screen.getByRole("button", { name: "Score 20" }));
+    expect(mockSaveLocalScore).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Options" })).toBeDisabled();
+
+    mockLocalShoot = localFor(mockShootData, "participant-3");
+    mockObservedCommit = undefined;
+    mockPendingCount = 1;
+    page.rerender(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-3");
+    expect(screen.getByRole("button", { name: "Score 20" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Options" })).toBeDisabled();
+  });
+
+  it("does not advance on clear and keeps the selected archer while editing", async () => {
+    mockShootData = createGroupShoot();
+    mockLocalShoot = localFor(mockShootData, "participant-2");
+    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Clear score" }));
+    await waitFor(() => expect(mockSaveLocalScore).toHaveBeenCalledWith(expect.objectContaining({ participantId: "participant-2", score: null })));
+    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-2");
+  });
+
+  it("restores the same archer and station after a local save failure", async () => {
+    mockShootData = createGroupShoot();
+    mockLocalShoot = localFor(mockShootData, "participant-2");
+    mockSaveLocalScore.mockRejectedValueOnce(new Error("Disk unavailable"));
+    const page = render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Score 20" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Couldn't save on this phone. Please try again."));
+    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-2");
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    page.rerender(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-2");
+  });
+
+  it("locks selection while saving and restores selection after a keyed route remount", async () => {
+    mockShootData = createGroupShoot();
+    mockLocalShoot = localFor(mockShootData, "participant-2");
+    let commit!: () => void;
+    mockSaveLocalScore.mockReturnValueOnce(new Promise<void>((resolve) => { commit = resolve; }));
+    const props = { currentStation: 1, currentUser: user, shootId: "shoot-1" };
+    const page = render(<ShootPage {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Score 20" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select Alice" }));
+    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-2");
+    expect(screen.getByRole("button", { name: "Next station" })).toBeDisabled();
+    mockLocalShoot = localFor(mockShootData, "participant-3");
+    commit();
+    await waitFor(() => expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-3"));
+
+    mockLocalShoot = localFor(mockShootData, "participant-2", 2);
+    page.rerender(<ShootPage {...props} currentStation={2} />);
+    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-2");
+  });
+
+  it("reports a failed score after manual archer selection at the same station", async () => {
+    mockShootData = createGroupShoot();
+    mockLocalShoot = localFor(mockShootData);
+    mockSaveLocalScore.mockRejectedValueOnce(new Error("Disk unavailable"));
+    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Select Bob" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Score 20" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Score 20" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Couldn't save on this phone. Please try again."));
     expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-2");
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
-  it("still changes station when manually requested", () => {
+  it("makes scoring read-only when no local scorecard is available", () => {
+    mockShootData = createGroupShoot();
+    mockLocalShoot = null;
     render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
-    fireEvent.click(screen.getByRole("button", { name: "Next station" }));
-    expect(mockReplace).toHaveBeenCalledWith("/shoot/shoot-1/2");
+    fireEvent.click(screen.getByRole("button", { name: "Select Bob" }));
+    expect(screen.getByRole("heading", { name: "Bob" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Score 20" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Clear score" })).toBeDisabled();
+    expect(mockSaveLocalScore).not.toHaveBeenCalled();
   });
 
-  it("clears with null and stays at the current station", () => {
+  it("shows pending scores read-only after another device finishes", () => {
+    mockShootData = { ...mockShoot, completed: true };
+    mockLocalShoot = localFor(mockShoot);
+    mockPendingCount = 1;
     render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
-    fireEvent.click(screen.getByRole("button", { name: "Clear score" }));
-    expect(mockUpdateScore).toHaveBeenCalledWith({ shootId: "shoot-1", participantId: "participant-1", roundNumber: 1, score: null });
+    expect(screen.getByText(/finished elsewhere/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Score 20" })).toBeDisabled();
+    expect(screen.queryByText("Sync now")).not.toBeInTheDocument();
+  });
+
+  it("keeps routine saves invisible and waits for confirmation before finish", () => {
+    mockShootData = { ...mockShoot, totalStations: 1 };
+    mockLocalShoot = localFor(mockShootData);
+    mockPendingCount = 2;
+    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    expect(screen.queryByText(/pending|sync|offline|Review scores/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Finish shoot" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Options" })).toBeDisabled();
+  });
+
+  it("saves a solo miss as zero without leaving the archer or station", async () => {
+    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Miss" }));
+    await waitFor(() => expect(mockSaveLocalScore).toHaveBeenCalledWith(expect.objectContaining({
+      participantId: "participant-1", roundNumber: 1, score: 0,
+    })));
+    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-1");
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
-  it("omits automatic-save copy and save status when idle", () => {
-    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
-    expect(screen.queryByText("Scores save automatically.")).not.toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
-  });
-
-  it("shows the save state and prevents another score while pending", () => {
-    mockIsPending = true;
-    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
-    expect(screen.getByRole("status")).toHaveTextContent("Saving score…");
+  it("does not redirect after an unmounted local save fails", async () => {
+    let rejectSave!: (error: Error) => void;
+    mockSaveLocalScore.mockReturnValueOnce(new Promise((_, reject) => { rejectSave = reject; }));
+    const page = render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
     fireEvent.click(screen.getByRole("button", { name: "Score 20" }));
-    expect(mockUpdateScore).not.toHaveBeenCalled();
-    mockIsPending = false;
+    page.unmount();
+    rejectSave(new Error("Disk unavailable"));
+    await waitFor(() => expect(mockReplace).not.toHaveBeenCalled());
   });
 
-  it.each(["15", "99", "wat", "0", "01", "1.5", "9007199254740993"])(
-    "redirects invalid station %s to the first station without showing score controls",
-    async (roundNumber) => {
-      mockShootData = { ...mockShoot, totalStations: 14 };
-      render(await ShootSession({ params: Promise.resolve({ shootId: "shoot-1", roundNumber }) }));
-
-      expect(screen.getByRole("status", { name: "Loading station" })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Score 20" })).not.toBeInTheDocument();
-      await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/shoot/shoot-1/1"));
-      expect(mockUpdateScore).not.toHaveBeenCalled();
-    },
-  );
-
-  it("keeps the first and final persisted stations available", () => {
+  it.each(["15", "99", "wat", "0", "01", "1.5", "9007199254740993"])("redirects invalid station %s", async (roundNumber) => {
     mockShootData = { ...mockShoot, totalStations: 14 };
+    mockLocalShoot = localFor(mockShootData);
+    render(await ShootSession({ params: Promise.resolve({ shootId: "shoot-1", roundNumber }) }));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/shoot/shoot-1/1"));
+    expect(screen.queryByRole("button", { name: "Score 20" })).not.toBeInTheDocument();
+
+    expect(mockSaveLocalScore).not.toHaveBeenCalled();
+  });
+
+  it("keeps the first and final stations available", async () => {
+    mockShootData = { ...mockShoot, totalStations: 14 };
+    mockLocalShoot = localFor(mockShootData);
     const first = render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
     expect(screen.getByRole("button", { name: "Score 20" })).toBeInTheDocument();
     first.unmount();
-
     render(<ShootPage currentStation={14} currentUser={user} shootId="shoot-1" />);
-    expect(screen.getByRole("button", { name: "Score 20" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Score 20" })).toBeEnabled());
+  });
+
+  it("keeps the saved archer in control when a local read fails and recovers", async () => {
+    mockShootData = createGroupShoot();
+    mockLocalShoot = localFor(mockShootData);
+    const props = { currentStation: 1, currentUser: user, shootId: "shoot-1" };
+    const page = render(<ShootPage {...props} />);
+    mockReadFailed = true;
+    page.rerender(<ShootPage {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Select Bob" }));
+    expect(screen.getByRole("button", { name: "Select Bob" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next station" })).toBeDisabled();
+    expect(mockSavePosition).not.toHaveBeenCalled();
+
+    mockReadFailed = false;
+    page.rerender(<ShootPage {...props} />);
+    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-1");
+    mockSaveLocalScore.mockImplementationOnce(async () => {
+      mockLocalShoot = localFor(mockShootData, "participant-3");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Score 20" }));
+    await waitFor(() => expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-3"));
+    expect(mockSaveLocalScore).toHaveBeenCalledWith(expect.objectContaining({ participantId: "participant-1" }));
+  });
+
+  it("waits for the scoring lock before allowing navigation, even before the waiting message", async () => {
+    mockHasLock = false;
+    mockShootData = createGroupShoot();
+    mockLocalShoot = localFor(mockShootData);
+    const props = { currentStation: 1, currentUser: user, shootId: "shoot-1" };
+    window.history.replaceState(null, "", "/shoot/shoot-1/1");
+    const page = render(<ShootPage {...props} />);
+    const next = screen.getByRole("button", { name: "Next station" });
+    expect(next).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Select Bob" })).toBeDisabled();
+    fireEvent.click(next);
+    expect(mockSavePosition).not.toHaveBeenCalled();
+
+    mockLocalShoot = localFor(mockShootData, "participant-3");
+    mockHasLock = true;
+    page.rerender(<ShootPage {...props} />);
+    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-3");
+    expect(window.location.pathname).toBe("/shoot/shoot-1/1");
+    expect(next).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Score 20" }));
+    await waitFor(() => expect(mockSync).toHaveBeenCalled());
+    expect(mockSaveLocalScore).toHaveBeenCalledWith(expect.objectContaining({
+      participantId: "participant-3", roundNumber: 1,
+    }));
+  });
+
+  it("does not rewrite another page's URL after a delayed station change", async () => {
+    let finish!: () => void;
+    mockSavePosition.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+    const page = render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Next station" }));
+    expect(mockSavePosition).toHaveBeenCalled();
+    page.unmount();
+    window.history.replaceState(null, "", "/history");
+    await act(async () => finish());
+    expect(window.location.pathname).toBe("/history");
+  });
+
+  it("keeps the previous station, archer and URL if a position write fails", async () => {
+    mockShootData = createGroupShoot();
+    mockLocalShoot = localFor(mockShootData, "participant-2");
+    mockSavePosition.mockRejectedValueOnce(new Error("Disk unavailable"));
+    const path = window.location.pathname;
+    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Next station" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t remember your position");
+    expect(screen.getByRole("heading", { name: "Station 1" })).toBeVisible();
+    expect(screen.getByTestId("selected-participant")).toHaveTextContent("participant-2");
+    expect(screen.getByRole("button", { name: "Score 20" })).toBeEnabled();
+    expect(window.location.pathname).toBe(path);
+  });
+
+  it("allows manually changing station when no save is in progress", async () => {
+    render(<ShootPage currentStation={1} currentUser={user} shootId="shoot-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Next station" }));
+    expect(mockReplace).not.toHaveBeenCalled();
+    await waitFor(() => expect(window.location.pathname).toBe("/shoot/shoot-1/2"));
+    expect(screen.getByRole("heading", { name: "Station 2" })).toBeVisible();
+    expect(mockSavePosition).toHaveBeenCalledWith("shoot-1", user.id, 2, null);
   });
 });

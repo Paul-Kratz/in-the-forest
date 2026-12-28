@@ -82,8 +82,8 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { shootId, notes, completed } = body;
+    const body = await request.json().catch(() => null);
+    const { shootId, notes, completed, expectedVersion } = body ?? {};
 
     if (!shootId) {
       return NextResponse.json(
@@ -96,14 +96,31 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Invalid shootId" }, { status: 400 });
     }
 
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
+      return NextResponse.json({ error: "Invalid expectedVersion" }, { status: 400 });
+    }
+
+    if (
+      (notes !== undefined && notes !== null && typeof notes !== "string") ||
+      (completed !== undefined && typeof completed !== "boolean") ||
+      (notes === undefined && completed === undefined)
+    ) {
+      return NextResponse.json({ error: "Invalid notes or completed" }, { status: 400 });
+    }
+
     const result = await updateShoot({
       shootId,
       userId: session.user.id,
       notes,
       completed,
+      expectedVersion,
     });
 
-    if (result.matchedCount === 0) {
+    if (result === "conflict") {
+      return NextResponse.json({ error: "Shoot changed" }, { status: 409 });
+    }
+
+    if (result === "not-found") {
       return NextResponse.json(
         { error: "Shoot not found or forbidden" },
         { status: 404 },
@@ -147,12 +164,23 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: "Invalid shootId" }, { status: 400 });
     }
 
+    const versionParam = searchParams.get("expectedVersion");
+    const expectedVersion = Number(versionParam);
+    if (!versionParam || !/^\d+$/.test(versionParam) || !Number.isSafeInteger(expectedVersion)) {
+      return NextResponse.json({ error: "Invalid expectedVersion" }, { status: 400 });
+    }
+
     const result = await deleteShoot({
       shootId,
       userId: session.user.id,
+      expectedVersion,
     });
 
-    if (result.deletedCount === 0) {
+    if (result === "conflict") {
+      return NextResponse.json({ error: "Shoot changed" }, { status: 409 });
+    }
+
+    if (result === "not-found") {
       return NextResponse.json(
         { error: "Shoot not found or forbidden" },
         { status: 404 },

@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { OfflineSessionGuard } from "@/hooks/useScoringAccess";
 import { SessionProvider } from "next-auth/react";
 import "@radix-ui/themes/styles.css";
 import "./globals.css";
@@ -49,7 +50,10 @@ export default function RootLayout({
         <QueryProvider>
           <Theme accentColor="green" grayColor="sage" radius="medium">
             <ShootProvider>
-              <SessionProvider>{children}</SessionProvider>
+              <SessionProvider>
+                <OfflineSessionGuard />
+                {children}
+              </SessionProvider>
             </ShootProvider>
           </Theme>
         </QueryProvider>

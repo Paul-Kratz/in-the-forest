@@ -11,6 +11,8 @@ const mockUpdateUsername = jest.fn();
 const mockCookiesRemove = jest.fn();
 let mockSessionName: string | null = "Paul";
 let mockSessionUserNumber: number | null | undefined;
+let mockPendingCount = 0;
+let mockPendingRead: () => Promise<number> = async () => mockPendingCount;
 
 jest.mock("@/fonts/oswald", () => ({ oswald: { className: "oswald" } }));
 jest.mock("next/navigation", () => ({
@@ -45,11 +47,16 @@ jest.mock("@/hooks/queries", () => ({
     isPending: false,
   }),
 }));
+jest.mock("dexie-react-hooks", () => ({ useLiveQuery: () => mockPendingCount }));
+jest.mock("@/db/localDb", () => ({ localDb: { pendingScores: { where: () => ({ equals: () => ({ count: () => mockPendingRead() }) }) } } }));
+jest.mock("@/functions/localDb", () => ({ ScoreQueueError: class ScoreQueueError extends Error {}, withOwnerLock: jest.fn(async (_userId: string, run: () => Promise<unknown>) => run()) }));
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockSessionName = "Paul";
   mockSessionUserNumber = undefined;
+  mockPendingCount = 0;
+  mockPendingRead = async () => mockPendingCount;
   mockSignOut.mockResolvedValue(undefined);
   mockDeleteAccount.mockResolvedValue(undefined);
 });
@@ -137,6 +144,48 @@ it("logs out clearing the active shoot cookie", async () => {
   expect(mockCookiesRemove).toHaveBeenCalledWith("active_shoot");
 });
 
+it("warns before signing out while local scores are pending", async () => {
+  mockPendingCount = 2;
+  const confirm = jest.spyOn(window, "confirm").mockReturnValue(false);
+  renderDrawer();
+  openDrawer();
+  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+  await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("2 unsynced scores")));
+  expect(mockSignOut).not.toHaveBeenCalled();
+  confirm.mockRestore();
+});
+
+it("rechecks before sign-out and warns when the queue cannot be read", async () => {
+  mockPendingRead = async () => { throw new Error("storage unavailable"); };
+  const confirm = jest.spyOn(window, "confirm").mockReturnValue(false);
+  renderDrawer();
+  openDrawer();
+  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+  await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("could not be checked")));
+  expect(mockSignOut).not.toHaveBeenCalled();
+  confirm.mockRestore();
+});
+
+it("blocks account deletion when scores arrive after the dialog opens", async () => {
+  renderDrawer();
+  openDrawer();
+  fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+  mockPendingCount = 1;
+  mockPendingRead = async () => 1;
+  fireEvent.change(screen.getByPlaceholderText("Paul"), { target: { value: "Paul" } });
+  fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Sync or recover your saved scores");
+  expect(mockDeleteAccount).not.toHaveBeenCalled();
+});
+
+it("prevents account deletion while local scores are pending", () => {
+  mockPendingCount = 1;
+  renderDrawer();
+  openDrawer();
+  expect(screen.getByRole("button", { name: "Delete account" })).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent("Sync or recover");
+});
+
 it("requires typing the user's name before account deletion", async () => {
   renderDrawer();
   openDrawer();
@@ -149,7 +198,7 @@ it("requires typing the user's name before account deletion", async () => {
   fireEvent.change(input, { target: { value: "paul" } });
   expect(confirmButton).toBeEnabled();
   fireEvent.click(confirmButton);
-  await waitFor(() => expect(mockDeleteAccount).toHaveBeenCalled());
+  await waitFor(() => expect(mockDeleteAccount).toHaveBeenCalledWith("user-1"));
   await waitFor(() =>
     expect(mockSignOut).toHaveBeenCalledWith({ redirectTo: "/login" }),
   );

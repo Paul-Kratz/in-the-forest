@@ -1,4 +1,5 @@
 import { participants, scores, shoots, users } from "@/db/schema";
+import { getParticipantStats, getShootStats } from "@/helpers/scoreStats";
 import { db } from "@/lib/db";
 import { asc, desc, eq, type SQL } from "drizzle-orm";
 
@@ -11,17 +12,6 @@ export function toParticipant<User extends ParticipantUser>(
   user: User,
   participantScores: ScoreRow[],
 ) {
-  let totalScore = 0;
-  let scoredCount = 0;
-  const formattedScores = participantScores.map(({ id, roundNumber, score, scoredAt }) => {
-    if (score !== null) {
-      totalScore += score;
-      scoredCount++;
-    }
-
-    return { id, roundNumber, score, scoredAt };
-  });
-
   return {
     id: row.id,
     user,
@@ -29,34 +19,31 @@ export function toParticipant<User extends ParticipantUser>(
     guestNameNormalized: row.guestNameNormalized,
     pegColor: row.pegColor,
     joinedAt: row.joinedAt,
-    scores: formattedScores,
-    totalScore,
-    scoredCount,
+    scores: participantScores.map(({ id, roundNumber, score, scoredAt }) => ({
+      id, roundNumber, score, scoredAt,
+    })),
+    ...getParticipantStats(participantScores),
   };
 }
 
 export function toShoot<User extends ParticipantUser>(
-  { version, ...shoot }: typeof shoots.$inferSelect,
+  shoot: typeof shoots.$inferSelect,
   shootParticipants: ReturnType<typeof toParticipant<User>>[],
 ) {
-  let firstScoredAt: Date | null = null;
-  let scoredCount = 0;
-
-  for (const participant of shootParticipants) {
-    scoredCount += participant.scoredCount;
-    for (const { scoredAt } of participant.scores) {
-      if (scoredAt && (!firstScoredAt || scoredAt < firstScoredAt)) {
-        firstScoredAt = scoredAt;
-      }
-    }
-  }
-
   return {
-    ...shoot,
-    __v: version,
-    firstScoredAt,
+    id: shoot.id,
+    schemaVersion: shoot.schemaVersion,
+    __v: shoot.version,
+    createdBy: shoot.createdBy,
+    clubId: shoot.clubId,
+    totalStations: shoot.totalStations,
+    completed: shoot.completed,
+    notes: shoot.notes,
+    createdAt: shoot.createdAt,
+    updatedAt: shoot.updatedAt,
+    completedAt: shoot.completedAt,
+    ...getShootStats(shootParticipants),
     participantCount: shootParticipants.length,
-    scoredCount,
     totalScoreSlots: shootParticipants.length * shoot.totalStations,
     participants: shootParticipants,
   };

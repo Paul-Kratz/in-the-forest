@@ -52,14 +52,14 @@ describe("/api/shoot/[shootId]", () => {
     expect(mockFormatResponse).not.toHaveBeenCalled();
   });
 
-  it("returns the shoot for a participant", async () => {
+  it("enables local scoring only for the authenticated owner", async () => {
     const shoot = { id: "shoot-1" };
     const formattedShoot = createTestShootData({ createdBy: "session-user" });
 
     mockAuth.mockResolvedValue({ user: { id: "session-user" } });
     mockGetShootWithAccess.mockResolvedValue({
       exists: true,
-      isCreator: false,
+      isCreator: true,
       isParticipant: true,
       shoot,
     });
@@ -75,6 +75,7 @@ describe("/api/shoot/[shootId]", () => {
     });
     expect(mockFormatResponse).toHaveBeenCalledWith(shoot);
     expect(response.status).toBe(200);
+    expect(response.headers.get("X-Score-Sync")).toBe("1");
     expect(await response.json()).toEqual(JSON.parse(JSON.stringify(formattedShoot)));
   });
 
@@ -98,6 +99,8 @@ describe("/api/shoot/[shootId]", () => {
     mockGetShootWithAccess.mockResolvedValue({ exists: true, isCreator: false, isParticipant: true, shoot });
     mockFormatResponse.mockReturnValue(shoot);
     const response = await GET({} as Request, { params: Promise.resolve({ shootId: validShootId }) });
+    expect(response.headers.get("X-Score-Sync")).toBeNull();
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     const body = await response.json();
     expect(body.participants[0].scores).toHaveLength(2);
     expect(body.participants[1].scores).toEqual([]);

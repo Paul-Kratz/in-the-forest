@@ -2,6 +2,7 @@
 
 import { users } from "@/db/schema";
 import { closeDb, db, resetDb } from "@/db/testDb";
+import * as account from "@/functions/deleteUserAccount";
 import { auth } from "@/lib/auth";
 import { eq } from "drizzle-orm";
 import { DELETE, GET, POST } from "./route";
@@ -19,6 +20,12 @@ const postRequest = (body: unknown) =>
     body: JSON.stringify(body),
   });
 
+const deleteRequest = (id?: string) =>
+  new Request("http://localhost/api/user", {
+    method: "DELETE",
+    body: id ? JSON.stringify({ userId: id }) : undefined,
+  });
+
 beforeEach(async () => {
   await resetDb();
   mockAuth.mockResolvedValue(session);
@@ -29,7 +36,7 @@ describe("/api/user", () => {
   it.each([
     ["GET", GET],
     ["POST", () => POST(postRequest({ name: "Archer" }))],
-    ["DELETE", DELETE],
+    ["DELETE", () => DELETE(deleteRequest())],
   ])("returns 401 for unauthenticated %s requests", async (_method, handler) => {
     for (const invalidSession of [null, { user: null }, { user: {} }]) {
       mockAuth.mockResolvedValue(invalidSession);
@@ -96,12 +103,23 @@ describe("/api/user", () => {
     expect(await response.json()).toEqual({ error: "Name must be 50 characters or fewer" });
   });
 
+  it.each([undefined, "different-account"])("refuses a stale or missing account confirmation %s", async id => {
+    const remove = jest.spyOn(account, "deleteUserAccount");
+    try {
+      const response = await DELETE(deleteRequest(id));
+      expect(response.status).toBe(409);
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      remove.mockRestore();
+    }
+  });
+
   it("deletes only the signed-in user's account", async () => {
     const [, teammate] = await db.insert(users)
       .values([{ id: userId, email }, { name: "Teammate" }])
       .returning();
 
-    const response = await DELETE();
+    const response = await DELETE(deleteRequest(userId));
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ deletedShoots: 0, anonymizedShoots: 0 });
@@ -111,7 +129,7 @@ describe("/api/user", () => {
   it("reports deletion errors without database details", async () => {
     const logger = jest.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const response = await DELETE();
+      const response = await DELETE(deleteRequest(userId));
 
       expect(response.status).toBe(500);
       expect(await response.json()).toEqual({ error: "Internal server error" });

@@ -248,11 +248,11 @@ describe("/api/shoot", () => {
   describe("PATCH", () => {
     it("returns 404 when the shoot does not exist or the user is not the creator", async () => {
       mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-      mockUpdateShoot.mockResolvedValue({ matchedCount: 0, modifiedCount: 0 });
+      mockUpdateShoot.mockResolvedValue("not-found");
 
       const request = new Request("http://localhost:3000/api/shoot", {
         method: "PATCH",
-        body: JSON.stringify({ shootId: validShootId, notes: "note" }),
+        body: JSON.stringify({ shootId: validShootId, notes: "note", expectedVersion: 0 }),
       });
 
       const response = await PATCH(request as never);
@@ -265,12 +265,13 @@ describe("/api/shoot", () => {
         shootId: validShootId,
         userId: "session-user",
         notes: "note",
+        expectedVersion: 0,
       });
     });
 
     it("updates the shoot when the user is the creator", async () => {
       mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-      mockUpdateShoot.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
+      mockUpdateShoot.mockResolvedValue("updated");
 
       const request = new Request("http://localhost:3000/api/shoot", {
         method: "PATCH",
@@ -278,6 +279,7 @@ describe("/api/shoot", () => {
           shootId: validShootId,
           notes: "note",
           completed: true,
+          expectedVersion: 3,
         }),
       });
 
@@ -288,6 +290,7 @@ describe("/api/shoot", () => {
         userId: "session-user",
         notes: "note",
         completed: true,
+        expectedVersion: 3,
       });
       expect(response.status).toBe(200);
     });
@@ -306,15 +309,39 @@ describe("/api/shoot", () => {
       expect(await response.json()).toEqual({ error: "Invalid shootId" });
       expect(mockUpdateShoot).not.toHaveBeenCalled();
     });
+
+    it.each([undefined, null, -1, 0.5, "0"])("rejects a shoot update with version %s", async (expectedVersion) => {
+      mockAuth.mockResolvedValue({ user: { id: "session-user" } });
+
+      const response = await PATCH(new Request("http://localhost:3000/api/shoot", {
+        method: "PATCH",
+        body: JSON.stringify({ shootId: validShootId, notes: "note", expectedVersion }),
+      }) as never);
+
+      expect(response.status).toBe(400);
+      expect(mockUpdateShoot).not.toHaveBeenCalled();
+    });
+
+    it("returns 409 when the version changed before a shoot update", async () => {
+      mockAuth.mockResolvedValue({ user: { id: "session-user" } });
+      mockUpdateShoot.mockResolvedValue("conflict");
+
+      const response = await PATCH(new Request("http://localhost:3000/api/shoot", {
+        method: "PATCH",
+        body: JSON.stringify({ shootId: validShootId, completed: false, expectedVersion: 2 }),
+      }) as never);
+
+      expect(response.status).toBe(409);
+    });
   });
 
   describe("DELETE", () => {
     it("returns 404 when the shoot does not exist", async () => {
       mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-      mockDeleteShoot.mockResolvedValue({ deletedCount: 0 });
+      mockDeleteShoot.mockResolvedValue("not-found");
 
       const request = new Request(
-        `http://localhost:3000/api/shoot?shootId=${validShootId}`,
+        `http://localhost:3000/api/shoot?shootId=${validShootId}&expectedVersion=0`,
         { method: "DELETE" },
       );
 
@@ -327,15 +354,16 @@ describe("/api/shoot", () => {
       expect(mockDeleteShoot).toHaveBeenCalledWith({
         shootId: validShootId,
         userId: "session-user",
+        expectedVersion: 0,
       });
     });
 
     it("deletes the shoot when the user is the creator", async () => {
       mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-      mockDeleteShoot.mockResolvedValue({ deletedCount: 1 });
+      mockDeleteShoot.mockResolvedValue("deleted");
 
       const request = new Request(
-        `http://localhost:3000/api/shoot?shootId=${validShootId}`,
+        `http://localhost:3000/api/shoot?shootId=${validShootId}&expectedVersion=3`,
         { method: "DELETE" },
       );
 
@@ -344,6 +372,7 @@ describe("/api/shoot", () => {
       expect(mockDeleteShoot).toHaveBeenCalledWith({
         shootId: validShootId,
         userId: "session-user",
+        expectedVersion: 3,
       });
       expect(response.status).toBe(200);
     });
@@ -360,6 +389,33 @@ describe("/api/shoot", () => {
       expect(response.status).toBe(400);
       expect(await response.json()).toEqual({ error: "Invalid shootId" });
       expect(mockDeleteShoot).not.toHaveBeenCalled();
+    });
+
+    it.each(["", "&expectedVersion=", "&expectedVersion=-1", "&expectedVersion=0.5"])(
+      "rejects a shoot deletion with version query %s",
+      async (versionQuery) => {
+        mockAuth.mockResolvedValue({ user: { id: "session-user" } });
+
+        const response = await DELETE(new Request(
+          `http://localhost:3000/api/shoot?shootId=${validShootId}${versionQuery}`,
+          { method: "DELETE" },
+        ) as never);
+
+        expect(response.status).toBe(400);
+        expect(mockDeleteShoot).not.toHaveBeenCalled();
+      },
+    );
+
+    it("returns 409 when the version changed before a shoot deletion", async () => {
+      mockAuth.mockResolvedValue({ user: { id: "session-user" } });
+      mockDeleteShoot.mockResolvedValue("conflict");
+
+      const response = await DELETE(new Request(
+        `http://localhost:3000/api/shoot?shootId=${validShootId}&expectedVersion=2`,
+        { method: "DELETE" },
+      ) as never);
+
+      expect(response.status).toBe(409);
     });
   });
 });

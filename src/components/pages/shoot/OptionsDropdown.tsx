@@ -30,7 +30,7 @@ export const OptionsDropdown = ({ shoot, disableExit }: OptionsDropdownProps) =>
         </DropdownMenu.Item>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
-    {exitOpen && <ExitDialog defaultOpen shoot={shoot} onOpenChange={setExitOpen} onCloseAutoFocus={() => triggerRef.current?.focus()} />}
+    {exitOpen && <ExitDialog defaultOpen shoot={shoot} disableSave={disableExit} onOpenChange={setExitOpen} onCloseAutoFocus={() => triggerRef.current?.focus()} />}
     </>
   );
 };

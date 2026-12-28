@@ -46,6 +46,7 @@ export interface IDenormalizedParticipant {
 
 export interface IShootDenormalized {
   id: string;
+  __v: number;
   schemaVersion: number;
   createdAt: DateLike;
   updatedAt: DateLike;
@@ -194,6 +195,7 @@ export class ShootParticipant {
 
 export class Shoot {
   id: string;
+  version: number;
   schemaVersion: number;
   createdAt: Date;
   updatedAt: Date;
@@ -212,6 +214,7 @@ export class Shoot {
 
   constructor(shootData: IShootDenormalized, currentUserId: string) {
     this.id = shootData.id;
+    this.version = shootData.__v;
     this.schemaVersion = shootData.schemaVersion;
     this.createdAt = toDate(shootData.createdAt);
     this.updatedAt = toDate(shootData.updatedAt);

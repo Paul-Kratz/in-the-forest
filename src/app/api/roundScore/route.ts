@@ -1,8 +1,11 @@
 import { updateRound } from "@/functions/updateRound";
 import { isValidObjectId } from "@/helpers/isValidObjectId";
 import { NextRequest, NextResponse } from "next/server";
-import { getShoot } from "@/functions/getShoot";
 import { auth } from "@/lib/auth";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// Unix milliseconds through 9999-12-31T23:59:59.999Z.
+const MAX_CREATED_AT = 253_402_300_799_999;
 
 export async function PATCH(request: NextRequest) {
   try {
@@ -11,8 +14,8 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { participantId, shootId, roundNumber, score } = body;
+    const body = await request.json().catch(() => null);
+    const { participantId, shootId, roundNumber, score, mutationId, expectedVersion, createdAt } = body ?? {};
 
     if (!participantId || !shootId) {
       return NextResponse.json(
@@ -21,7 +24,10 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    if (!isValidObjectId(participantId) || !isValidObjectId(shootId)) {
+    if (
+      typeof participantId !== "string" || !isValidObjectId(participantId) ||
+      typeof shootId !== "string" || !isValidObjectId(shootId)
+    ) {
       return NextResponse.json(
         { error: "Invalid participantId or shootId" },
         { status: 400 },
@@ -31,10 +37,21 @@ export async function PATCH(request: NextRequest) {
     if (
       !Number.isInteger(roundNumber) ||
       roundNumber < 1 ||
-      (score !== null && typeof score !== "number")
+      (score !== null && !Number.isFinite(score))
     ) {
       return NextResponse.json(
         { error: "Invalid roundNumber or score" },
+        { status: 400 },
+      );
+    }
+
+    if (
+      typeof mutationId !== "string" || !UUID_PATTERN.test(mutationId) ||
+      !Number.isSafeInteger(expectedVersion) || expectedVersion < 0 ||
+      !Number.isSafeInteger(createdAt) || createdAt < 0 || createdAt > MAX_CREATED_AT
+    ) {
+      return NextResponse.json(
+        { error: "Invalid mutationId, expectedVersion, or createdAt" },
         { status: 400 },
       );
     }
@@ -45,20 +62,26 @@ export async function PATCH(request: NextRequest) {
       userId: session.user.id,
       roundNumber,
       score,
+      mutationId,
+      expectedVersion,
+      createdAt,
     });
 
-    if (result && "matchedCount" in result && result.matchedCount === 0) {
+    if (!result) {
       return NextResponse.json(
         { error: "Round score not found or forbidden" },
         { status: 404 },
       );
     }
 
-    const shoot = await getShoot({
-      shootId,
-    });
+    if (result === "conflict") {
+      return NextResponse.json(
+        { error: "Shoot changed or is completed" },
+        { status: 409 },
+      );
+    }
 
-    return NextResponse.json(shoot, { status: 200 });
+    return NextResponse.json(result, { status: 200 });
   } catch {
     console.error("Error updating shoot");
     return NextResponse.json(

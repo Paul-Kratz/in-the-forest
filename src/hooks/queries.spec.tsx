@@ -1,14 +1,29 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { getLocalShoot, hasPendingScores, saveLocalShoot, ScoreQueueError, withShootLock } from "@/functions/localDb";
+import { forgetOfflineShoot, offlineRevision } from "@/functions/offlineAccess";
 import { queryClient } from "@/lib/queryClient";
-import { useDeleteShoot, useGetShoot, useUpdateScore, useUpdateShoot } from "./queries";
+import { useDeleteShoot, useGetShoot, useUpdateShoot } from "./queries";
+
+jest.mock("@/functions/localDb", () => ({
+  ...jest.requireActual("@/functions/localDb"),
+  getLocalShoot: jest.fn(),
+  saveLocalShoot: jest.fn(),
+  hasPendingScores: jest.fn().mockResolvedValue(false),
+  withShootLock: jest.fn(async (_shootId, run) => run()),
+}));
 
 const shootId = "abcdef123456789012345678";
+const userId = "user-1";
 const participantId = "participant-1";
 
 const initialShoot = {
   id: shootId,
+  __v: 0,
+  createdBy: userId,
+  completed: false,
+  totalStations: 2,
   scoredCount: 0,
   totalScoreSlots: 2,
   participants: [
@@ -21,19 +36,6 @@ const initialShoot = {
   ],
 };
 
-const updatedShoot = {
-  ...initialShoot,
-  scoredCount: 1,
-  participants: [
-    {
-      ...initialShoot.participants[0],
-      scores: [{ roundNumber: 1, score: 20, scoredAt: "2026-01-01" }],
-      totalScore: 20,
-      scoredCount: 1,
-    },
-  ],
-};
-
 const wrapper = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
 );
@@ -41,21 +43,45 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 describe("shoot queries", () => {
   beforeEach(() => {
     queryClient.clear();
+    jest.mocked(saveLocalShoot).mockReset().mockImplementation(async (card) => card);
     global.fetch = jest.fn(async (url) => {
       if (url === `/api/shoot/${shootId}`) {
-        return new Response(JSON.stringify(initialShoot));
-      }
-
-      if (url === "/api/roundScore") {
-        return new Response(JSON.stringify(updatedShoot));
+        return new Response(JSON.stringify(initialShoot), { headers: { "X-Score-Sync": "1" } });
       }
 
       throw new Error(`Unexpected fetch: ${url}`);
     }) as typeof fetch;
   });
 
+  it("keeps the original access revision when sign-out happens during the GET", async () => {
+    const before = offlineRevision(shootId);
+    jest.mocked(global.fetch).mockImplementationOnce(async () => {
+      forgetOfflineShoot();
+      return new Response(JSON.stringify(initialShoot), { headers: { "X-Score-Sync": "1" } });
+    });
+    const { result } = renderHook(() => useGetShoot(shootId, 1, userId), { wrapper });
+    await waitFor(() => expect(result.current.data?.revision).toBe(before));
+    expect(offlineRevision(shootId)).not.toBe(before);
+  });
+
+  it.each([0, 7])("saves the owner's active shoot at the current station with version %i", async (version) => {
+    const shoot = { ...initialShoot, __v: version };
+    jest.mocked(global.fetch).mockResolvedValueOnce(new Response(JSON.stringify(shoot), { headers: { "X-Score-Sync": "1" } }));
+    const { result } = renderHook(() => useGetShoot(shootId, 2, userId), { wrapper });
+
+    await waitFor(() => expect(result.current.data?.shoot).toEqual(shoot));
+    expect(saveLocalShoot).toHaveBeenCalledWith({
+      id: shootId,
+      userId,
+      shoot,
+      currentStation: 2,
+      selectedParticipantId: null,
+      syncVersion: 1,
+    });
+  });
+
   it("loads saved notes on immediate resume without waiting for the cache to expire", async () => {
-    queryClient.setQueryData(["shoot", shootId], initialShoot);
+    queryClient.setQueryData(["shoot", shootId, userId], { shoot: initialShoot, local: null });
     queryClient.setQueryData(["participatedShoots"], [initialShoot]);
     const saved = { ...initialShoot, notes: "Ridge loop" };
     global.fetch = jest.fn()
@@ -63,97 +89,126 @@ describe("shoot queries", () => {
       .mockResolvedValueOnce(new Response(JSON.stringify(saved)));
     const { result } = renderHook(() => useUpdateShoot(), { wrapper });
     await act(async () => {
-      await result.current.mutateAsync({ shootId, notes: saved.notes, completed: false });
+      await result.current.mutateAsync({ shootId, expectedVersion: saved.__v, notes: saved.notes, completed: false });
     });
-    const resumed = renderHook(() => useGetShoot(shootId), { wrapper });
-    await waitFor(() => expect(resumed.result.current.data).toEqual(saved));
+    expect(queryClient.getQueryData(["shoot", shootId, userId])).toBeUndefined();
+    const resumed = renderHook(() => useGetShoot(shootId, 1, userId), { wrapper });
+    await waitFor(() => expect(resumed.result.current.data?.shoot).toEqual(saved));
     expect(queryClient.getQueryState(["participatedShoots"])?.isInvalidated).toBe(true);
   });
 
-  it("shares the scorecard cache across uppercase and lowercase links", () => {
-    queryClient.setQueryData(["shoot", shootId], initialShoot);
-    const { result } = renderHook(() => useGetShoot(shootId.toUpperCase()), { wrapper });
-    expect(result.current.data).toEqual(initialShoot);
+  it("uses the committed local card when the GET is older than pending scores", async () => {
+    jest.mocked(saveLocalShoot).mockImplementationOnce(async (card) => ({
+      ...card, shoot: { ...card.shoot, scoredCount: 1 }, selectedParticipantId: participantId,
+    }));
+    const { result } = renderHook(() => useGetShoot(shootId, 1, userId), { wrapper });
+
+    await waitFor(() => expect(result.current.data?.shoot.scoredCount).toBe(1));
+    expect(result.current.data?.local?.selectedParticipantId).toBe(participantId);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("canonicalises the shoot key and rechecks access on remount even with cached data", async () => {
+    const first = renderHook(() => useGetShoot(shootId.toUpperCase(), 1, userId), { wrapper });
+    await waitFor(() => expect(first.result.current.data?.local).toBeDefined());
+    expect(queryClient.getQueryData(["shoot", shootId, userId])).toEqual(first.result.current.data);
+    first.unmount();
+
+    jest.mocked(global.fetch).mockResolvedValueOnce(new Response("{}", { status: 403 }));
+    const reopened = renderHook(() => useGetShoot(shootId, 1, userId), { wrapper });
+    expect(reopened.result.current.isFetchedAfterMount).toBe(false);
+    await waitFor(() => expect(reopened.result.current.isError).toBe(true));
+    expect(saveLocalShoot).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([{ ...initialShoot, completed: true }, { ...initialShoot, createdBy: "other" }])(
+    "opens a completed or non-owned card read-only", async (shoot) => {
+      jest.mocked(global.fetch).mockResolvedValueOnce(new Response(JSON.stringify(shoot)));
+      const { result } = renderHook(() => useGetShoot(shootId, 1, userId), { wrapper });
+      await waitFor(() => expect(result.current.data).toEqual({ shoot, local: null }));
+      expect(saveLocalShoot).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps pending scores available for review if another device finished", async () => {
+    const shoot = { ...initialShoot, completed: true };
+    const local = { id: shootId, userId, shoot: initialShoot } as Awaited<ReturnType<typeof getLocalShoot>>;
+    jest.mocked(hasPendingScores).mockResolvedValueOnce(true);
+    jest.mocked(getLocalShoot).mockResolvedValueOnce(local);
+    jest.mocked(global.fetch).mockResolvedValueOnce(new Response(JSON.stringify(shoot), { headers: { "X-Score-Sync": "1" } }));
+    const { result } = renderHook(() => useGetShoot(shootId, 1, userId), { wrapper });
+    await waitFor(() => expect(result.current.data).toEqual({ shoot, local }));
+    expect(saveLocalShoot).not.toHaveBeenCalled();
+  });
+
+  it("keeps the online card read-only if local storage fails", async () => {
+    jest.mocked(saveLocalShoot).mockRejectedValueOnce(new Error("Storage unavailable"));
+    const { result } = renderHook(() => useGetShoot(shootId, 1, userId), { wrapper });
+    await waitFor(() => expect(result.current.data).toEqual({ shoot: initialShoot, local: null }));
+  });
+
+  it.each([null, "0", "true"]) ("does not activate local scoring without exact sync header %s", async (header) => {
+    const headers = header === null ? undefined : { "X-Score-Sync": header };
+    jest.mocked(global.fetch).mockResolvedValueOnce(new Response(JSON.stringify(initialShoot), { headers }));
+    const { result } = renderHook(() => useGetShoot(shootId, 1, userId), { wrapper });
+    await waitFor(() => expect(result.current.data).toEqual({ shoot: initialShoot, local: null }));
+    expect(saveLocalShoot).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("blocks a server save when scores are pending, completed=%s", async (completed) => {
+    jest.mocked(hasPendingScores).mockResolvedValueOnce(true);
+    const { result } = renderHook(() => useUpdateShoot(), { wrapper });
+    await act(async () => {
+      await expect(result.current.mutateAsync({ shootId, expectedVersion: 0, completed })).rejects.toThrow(/pending/i);
+    });
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["exit", 200], ["exit", 400], ["delete", 200], ["delete", 400],
-  ] as const)("ignores an older score response after %s (HTTP %i)", async (action, status) => {
-    const key = ["shoot", shootId];
-    queryClient.setQueryData(key, initialShoot);
-    let respond!: (response: Response) => void;
-    const delayed = new Promise<Response>((resolve) => { respond = resolve; });
-    global.fetch = jest.fn().mockReturnValueOnce(delayed).mockResolvedValueOnce(new Response("{}"));
-    const { result } = renderHook(() => ({
-      score: useUpdateScore(), save: useUpdateShoot(), remove: useDeleteShoot(),
-    }), { wrapper });
-    let pending!: Promise<unknown>;
-    act(() => {
-      pending = result.current.score.mutateAsync({
-        shootId: shootId.toUpperCase(), participantId, roundNumber: 1, score: 20,
-      });
-    });
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
-    expect(queryClient.getQueryData(key)).toMatchObject({ scoredCount: 1 });
-    const resumed = { ...initialShoot, notes: "New notes" };
+  it.each(["pending", "unavailable"])("prevents deletion when the queue is %s", async (state) => {
+    if (state === "pending") jest.mocked(hasPendingScores).mockResolvedValueOnce(true);
+    else jest.mocked(hasPendingScores).mockRejectedValueOnce(new Error("Storage unavailable"));
+    const { result } = renderHook(() => useDeleteShoot(), { wrapper });
     await act(async () => {
-      if (action === "exit") {
-        await result.current.save.mutateAsync({ shootId, notes: resumed.notes });
-        queryClient.setQueryData(key, resumed);
-      } else {
-        await result.current.remove.mutateAsync(shootId);
-      }
-      respond(new Response(JSON.stringify(updatedShoot), { status }));
-      if (status === 400) await expect(pending).rejects.toThrow("Error updating round score");
-      else await pending;
+      await expect(result.current.mutateAsync({ shootId, expectedVersion: 0 })).rejects.toThrow(
+        state === "pending" ? /pending scores/i : /check.*scores/i,
+      );
     });
-    expect(queryClient.getQueryData(key)).toEqual(action === "exit" ? resumed : undefined);
-    if (action === "exit") {
-      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(status === 200);
-    }
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it("uses the score update response instead of refetching the shoot", async () => {
-    const { result, unmount } = renderHook(
-      () => ({
-        shoot: useGetShoot(shootId),
-        updateScore: useUpdateScore(),
-      }),
-      { wrapper },
+  it("allows deletion after confirming the queue is empty", async () => {
+    jest.mocked(global.fetch).mockResolvedValueOnce(new Response("{}"));
+    const { result } = renderHook(() => useDeleteShoot(), { wrapper });
+    await act(async () => { await result.current.mutateAsync({ shootId, expectedVersion: 0 }); });
+    expect(global.fetch).toHaveBeenCalledWith(
+      `/api/shoot?shootId=${shootId}&expectedVersion=0`, expect.objectContaining({ method: "DELETE" }),
     );
-
-    await waitFor(() =>
-      expect(result.current.shoot.data).toEqual(initialShoot),
-    );
-
-    await act(async () => {
-      await result.current.updateScore.mutateAsync({
-        shootId,
-        participantId,
-        roundNumber: 1,
-        score: 20,
-      });
-    });
-
-    await waitFor(() =>
-      expect(queryClient.getQueryData(["shoot", shootId])).toEqual(
-        updatedShoot,
-      ),
-    );
-
-    unmount();
-
-    const remounted = renderHook(() => useGetShoot(shootId), { wrapper });
-
-    await waitFor(() =>
-      expect(remounted.result.current.data).toEqual(updatedShoot),
-    );
-
-    const shootFetches = (global.fetch as jest.Mock).mock.calls.filter(
-      ([url]) => url === `/api/shoot/${shootId}`,
-    );
-
-    expect(shootFetches).toHaveLength(1);
   });
+
+  it("includes the expected version when saving and reports a conflict as actionable", async () => {
+    jest.mocked(global.fetch).mockResolvedValueOnce(new Response("{}", { status: 409 }));
+    const { result } = renderHook(() => useUpdateShoot(), { wrapper });
+    let error: unknown;
+    await act(async () => {
+      error = await result.current.mutateAsync({ shootId, expectedVersion: 7, completed: true }).catch((caught) => caught);
+    });
+    expect(error).toBeInstanceOf(ScoreQueueError);
+    expect(error).toHaveProperty("message", expect.stringMatching(/reload/i));
+    expect(global.fetch).toHaveBeenCalledWith("/api/shoot", expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({ shootId, expectedVersion: 7, notes: undefined, completed: true }),
+    }));
+  });
+
+  it("holds the shoot lock through deletion and reports a version conflict", async () => {
+    jest.mocked(withShootLock).mockClear();
+    jest.mocked(global.fetch).mockResolvedValueOnce(new Response("{}", { status: 409 }));
+    const { result } = renderHook(() => useDeleteShoot(), { wrapper });
+    await act(async () => {
+      await expect(result.current.mutateAsync({ shootId, expectedVersion: 4 })).rejects.toThrow(/reload/i);
+    });
+    expect(withShootLock).toHaveBeenCalledWith(shootId, expect.any(Function));
+    expect(global.fetch).toHaveBeenCalledWith(`/api/shoot?shootId=${shootId}&expectedVersion=4`, expect.objectContaining({ method: "DELETE" }));
+  });
+
 });

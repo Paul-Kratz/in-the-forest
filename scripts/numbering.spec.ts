@@ -19,14 +19,25 @@ it.each([false, true])("upgrades the original schema without hiding pre-existing
     const earlier = mapUser({ _id: new ObjectId(), createdAt: new Date("2019-01-01") });
     const assigned = mapUser({ _id: new ObjectId(), userNumber: 8 });
     data.users.push(later, earlier, missingDate, assigned);
-    const original = snapshotDigest(data);
+    const shoot = {
+      id: new ObjectId().toHexString(), createdBy: earlier.id, clubId: "test", totalStations: 1,
+      version: 0, schemaVersion: 1, notes: null, completed: false, completedAt: null,
+      createdAt: new Date(), updatedAt: new Date(),
+    };
+    const legacy = { ...data, shoots: [shoot] };
+    const original = snapshotDigest(legacy as typeof data);
+    data.shoots.push({ ...shoot, lastMutationId: null });
     for (const user of data.users) {
       await client.query("insert into users(id, created_at, updated_at, user_number) values ($1,$2,null,$3)",
         [user.id, user.createdAt, user.userNumber]);
     }
+    await client.query("insert into shoots(id, created_by, club_id, total_stations, created_at, updated_at) values ($1,$2,$3,1,$4,$5)",
+      [shoot.id, shoot.createdBy, shoot.clubId, shoot.createdAt, shoot.updatedAt]);
     await client.query("insert into mongo_archive.import_state values ('staged',$1)", [original]);
     if (drift) await client.exec("update users set name = 'Independent'");
     await client.exec(readFileSync("drizzle/0001_user_numbers.sql", "utf8"));
+    await client.exec(readFileSync("drizzle/0002_score_receipt.sql", "utf8"));
+    expect(snapshotDigest({ ...data, shoots: await db.select().from(schema.shoots) })).toBe(original);
     expect(await db.select().from(schema.importState)).toEqual([
       { id: "staged", digest: original, legacyNumbering: true },
     ]);
@@ -44,6 +55,8 @@ it.each([false, true])("upgrades the original schema without hiding pre-existing
       await stageSnapshot(db, changed, "refresh");
       expect((await db.select().from(schema.importState))[0].legacyNumbering).toBe(false);
       await expect(stageSnapshot(db, changed, "verify")).resolves.toBe("verified");
+      await client.exec("update shoots set last_mutation_id = 'independent'");
+      await expect(stageSnapshot(db, data, "refresh")).rejects.toThrow("independent changes");
       const [next] = await db.insert(schema.users).values({ name: "Next" }).returning();
       expect(next.userNumber).toBe(12);
     }

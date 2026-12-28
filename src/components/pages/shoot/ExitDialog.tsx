@@ -1,5 +1,6 @@
 "use client";
 import { useUpdateShoot } from "@/hooks/queries";
+import { ScoreQueueError } from "@/functions/localDb";
 import { Shoot } from "@/models";
 import { Button, Dialog, TextArea } from "@radix-ui/themes";
 import { useRouter } from "next/navigation";
@@ -12,6 +13,7 @@ import { scorebookStyles, scorebookTheme } from "@/components/shared/scorebookTh
 
 type ExitDialogProps = {
   isShootFinished?: boolean;
+  disableSave?: boolean;
   shoot: Shoot;
   triggerComponent?: React.ReactNode;
   defaultOpen?: boolean;
@@ -21,6 +23,7 @@ type ExitDialogProps = {
 
 export const ExitDialog = ({
   isShootFinished = false,
+  disableSave = false,
   shoot,
   triggerComponent,
   defaultOpen = false,
@@ -55,11 +58,13 @@ export const ExitDialog = ({
   const clubName = CLUBS[shoot.clubId]?.name ?? shoot.clubId;
 
   const saveShoot = async () => {
+    if (disableSave || isSaving) return;
     try {
       setIsSaving(true);
       setSaveError(null);
       await mutateAsync({
         shootId: shoot.id,
+        expectedVersion: shoot.version,
         ...(notesDraft !== undefined && { notes: notesDraft }),
         completed: isShootFinished,
       });
@@ -68,8 +73,10 @@ export const ExitDialog = ({
       setIsOpen(false);
       onOpenChange?.(false);
       router.push("/");
-    } catch {
-      setSaveError("The shoot could not be saved. Check your connection and try again.");
+    } catch (error) {
+      setSaveError(error instanceof ScoreQueueError
+        ? error.message
+        : "The shoot could not be saved. Check your connection and try again.");
     } finally {
       setIsSaving(false);
     }
@@ -119,7 +126,7 @@ export const ExitDialog = ({
         {saveError && <p role="alert" className="mt-4 text-sm text-red-800">{saveError}</p>}
         <div className="mt-6 grid grid-cols-2 gap-3">
           <Dialog.Close><Button variant="surface" disabled={isSaving} className={scorebookStyles.secondaryButton}>Cancel</Button></Dialog.Close>
-          <Button onClick={saveShoot} disabled={isSaving} className={scorebookStyles.primaryButton}>
+          <Button onClick={saveShoot} disabled={isSaving || disableSave} className={scorebookStyles.primaryButton}>
             {isSaving ? <ForestLoader label="Saving shoot" size="sm" tone="light" /> : actionLabel}
           </Button>
         </div>

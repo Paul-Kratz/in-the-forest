@@ -49,7 +49,7 @@ export function appendShoot(result: Snapshot, shoot: Document) {
   fields(shoot, "_id __v schemaVersion createdBy clubId totalStations completed notes createdAt updatedAt completedAt firstScoredAt participantCount scoredCount totalScoreSlots participants");
   const shootId = id(shoot._id);
   result.shoots.push({
-    id: shootId, version: shoot.__v, schemaVersion: shoot.schemaVersion,
+    id: shootId, version: shoot.__v, schemaVersion: shoot.schemaVersion, lastMutationId: null,
     createdBy: id(shoot.createdBy), clubId: shoot.clubId, totalStations: shoot.totalStations,
     completed: shoot.completed, notes: shoot.notes ?? null, createdAt: shoot.createdAt,
     updatedAt: shoot.updatedAt, completedAt: shoot.completedAt ?? null,

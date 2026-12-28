@@ -37,7 +37,7 @@ it.each([false, true])("preserves notes and updates resume state only after savi
     expect(Cookies.set).toHaveBeenCalledWith("active_shoot", "shoot-1");
     expect(Cookies.remove).not.toHaveBeenCalled();
   }
-  expect(mockMutateAsync).toHaveBeenCalledWith({ shootId: "shoot-1", completed: finished });
+  expect(mockMutateAsync).toHaveBeenCalledWith({ shootId: "shoot-1", expectedVersion: createTestShootData().__v, completed: finished });
   expect(mockMutateAsync.mock.calls[0][0]).not.toHaveProperty("notes");
   expect(mockPush).toHaveBeenCalledWith("/");
 });
@@ -69,7 +69,7 @@ it("shows refreshed notes until edited, discards cancelled edits and allows an e
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "" } });
   fireEvent.click(screen.getByText("Save & Finish"));
   await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/"));
-  expect(mockMutateAsync).toHaveBeenCalledWith({ shootId: "shoot-1", notes: "", completed: true });
+  expect(mockMutateAsync).toHaveBeenCalledWith({ shootId: "shoot-1", expectedVersion: createTestShootData().__v, notes: "", completed: true });
 });
 
 it("retains the dialog and edited notes after failure, without clearing the cookie", async () => {
@@ -81,6 +81,18 @@ it("retains the dialog and edited notes after failure, without clearing the cook
   expect(screen.getByRole("textbox", { name: /Notes/ })).toHaveValue("A wet afternoon");
   expect(Cookies.remove).not.toHaveBeenCalled(); expect(mockPush).not.toHaveBeenCalled();
   expect(Cookies.set).not.toHaveBeenCalled();
+});
+
+it("keeps Cancel available when scores become pending with the dialog open", () => {
+  const shoot = Shoot.from(createTestShootData(), "user-1");
+  const dialog = render(<Theme><ExitDialog shoot={shoot} defaultOpen /></Theme>);
+  const save = screen.getByRole("button", { name: "Save & Exit" });
+  expect(save).toBeEnabled();
+  dialog.rerender(<Theme><ExitDialog shoot={shoot} defaultOpen disableSave /></Theme>);
+  expect(save).toBeDisabled();
+  fireEvent.click(save);
+  expect(mockMutateAsync).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
 });
 
 it("prevents closing or resubmitting while saving", () => {

@@ -14,7 +14,10 @@ export function snapshotDigest(data: Snapshot) {
     // Canonical key/row order makes this independent of query ordering.
     // Date and Buffer serialize to ISO milliseconds and byte arrays respectively.
     const rows = data[name].map(row => JSON.stringify(
-      Object.fromEntries(Object.entries(row).sort(([a], [b]) => a.localeCompare(b, "en"))),
+      Object.fromEntries(Object.entries(row)
+        // Preserve pre-0002 baselines while still detecting a real score receipt.
+        .filter(([key, value]) => !(name === "shoots" && key === "lastMutationId" && value === null))
+        .sort(([a], [b]) => a.localeCompare(b, "en"))),
     )).sort();
     hash.update(JSON.stringify([name, rows]));
   }

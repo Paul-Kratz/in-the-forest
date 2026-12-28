@@ -1,7 +1,7 @@
 import { participants, shoots, users, verificationTokens } from "@/db/schema";
 import { normalizeParticipantName } from "@/helpers/participantDisplay";
 import { db } from "@/lib/db";
-import { and, eq, exists, inArray, isNull, ne, notExists, or } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, ne, notExists, or, sql } from "drizzle-orm";
 
 const FALLBACK_GUEST_NAME = "Deleted archer";
 
@@ -68,7 +68,7 @@ export async function deleteUserAccount(userId: string) {
       if (anonymizedShoots) {
         await tx
           .update(shoots)
-          .set({ updatedAt: new Date() })
+          .set({ updatedAt: new Date(), version: sql`${shoots.version} + 1`, lastMutationId: null })
           .where(inArray(shoots.id, anonymizedIds));
       }
     }

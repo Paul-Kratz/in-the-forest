@@ -6,15 +6,18 @@ import { lockOwnedShoot } from "./lockOwnedShoot";
 export async function deleteShoot({
   shootId,
   userId,
+  expectedVersion,
 }: {
   shootId: string;
   userId: string;
+  expectedVersion: number;
 }) {
   return db.transaction(async (tx) => {
-    const id = await lockOwnedShoot(tx, shootId, userId);
-    if (!id) return { acknowledged: true, deletedCount: 0 };
+    const shoot = await lockOwnedShoot(tx, shootId, userId);
+    if (!shoot) return "not-found" as const;
+    if (shoot.version !== expectedVersion) return "conflict" as const;
 
-    await tx.delete(shoots).where(eq(shoots.id, id));
-    return { acknowledged: true, deletedCount: 1 };
+    await tx.delete(shoots).where(eq(shoots.id, shoot.id));
+    return "deleted" as const;
   });
 }

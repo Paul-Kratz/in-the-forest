@@ -6,6 +6,7 @@ import { ArrowLeft, ChevronDown, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useDeleteShoot } from "@/hooks/queries";
+import { ScoreQueueError } from "@/functions/localDb";
 import { DeleteShootDialog } from "./history/DeleteShootDialog";
 import { oswald } from "@/fonts/oswald";
 import { ParticipantSummaryCard } from "./summary/ParticipantSummaryCard";
@@ -27,19 +28,25 @@ export const SummaryPage = ({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const { mutateAsync: deleteShoot, isPending: isDeleting } = useDeleteShoot();
   const shoot = Shoot.from(shootInfo, currentUser.id);
-  const detailedParticipants = shoot.participants.filter(participant =>
-    participant.scoreDetailsVisible && (shoot.isCreatedBy(currentUser.id) || participant.isCurrentUser),
+  const detailedParticipants = shoot.participants.filter(
+    (participant) =>
+      participant.scoreDetailsVisible &&
+      (shoot.isCreatedBy(currentUser.id) || participant.isCurrentUser),
   );
 
   const handleDelete = async () => {
     if (isDeleting || !shoot.isCreatedBy(currentUser.id)) return;
     setDeleteError(null);
     try {
-      await deleteShoot(shoot.id);
+      await deleteShoot({ shootId: shoot.id, expectedVersion: shootInfo.__v });
       router.replace("/history");
       router.refresh();
-    } catch {
-      setDeleteError("The shoot could not be deleted. Please try again.");
+    } catch (error) {
+      setDeleteError(
+        error instanceof ScoreQueueError
+          ? error.message
+          : "The shoot could not be deleted. Please try again.",
+      );
     }
   };
 
@@ -85,42 +92,50 @@ export const SummaryPage = ({
                 totalStations={shoot.totalStations}
               />
             </section>
-            {detailedParticipants.length > 0 && <>
-            <section aria-labelledby="summary-stations" className="mt-8">
-              <h2 id="summary-stations" className="mb-2 text-lg font-semibold">
-                Station scorecard
-              </h2>
-              <StationBreakdownCard
-                participants={detailedParticipants}
-                totalStations={shoot.totalStations}
-              />
-            </section>
-            <details className="group mt-8 border-y border-border">
-              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-sm py-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden">
-                Score patterns{" "}
-                <ChevronDown
-                  aria-hidden="true"
-                  className="h-4 w-4 shrink-0 group-open:rotate-180"
-                />
-              </summary>
-              <div className="grid gap-x-6 sm:grid-cols-2">
-                {detailedParticipants.map((participant) => (
-                  <ParticipantSummaryCard
-                    key={participant.id}
-                    participant={participant}
-                    clubId={shoot.clubId}
+            {detailedParticipants.length > 0 && (
+              <>
+                <section aria-labelledby="summary-stations" className="mt-8">
+                  <h2
+                    id="summary-stations"
+                    className="mb-2 text-lg font-semibold"
+                  >
+                    Station scorecard
+                  </h2>
+                  <StationBreakdownCard
+                    participants={detailedParticipants}
+                    totalStations={shoot.totalStations}
                   />
-                ))}
-              </div>
-            </details>
-            </>}
+                </section>
+                <details className="group mt-8 border-y border-border">
+                  <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-sm py-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden">
+                    Score patterns{" "}
+                    <ChevronDown
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0 group-open:rotate-180"
+                    />
+                  </summary>
+                  <div className="grid gap-x-6 sm:grid-cols-2">
+                    {detailedParticipants.map((participant) => (
+                      <ParticipantSummaryCard
+                        key={participant.id}
+                        participant={participant}
+                        clubId={shoot.clubId}
+                      />
+                    ))}
+                  </div>
+                </details>
+              </>
+            )}
           </>
         )}
         {shoot.isCreatedBy(currentUser.id) && (
           <div className="mt-8 border-t border-border pt-4">
             <button
               type="button"
-              onClick={() => { setDeleteError(null); setDeleteOpen(true); }}
+              onClick={() => {
+                setDeleteError(null);
+                setDeleteOpen(true);
+              }}
               className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-sm border border-red-800 px-3 text-sm font-semibold text-red-800 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-800"
             >
               <Trash2 aria-hidden="true" className="h-4 w-4" /> Delete shoot
@@ -133,7 +148,9 @@ export const SummaryPage = ({
         isDeleting={isDeleting}
         error={deleteError}
         onConfirm={handleDelete}
-        onOpenChange={() => { if (!isDeleting) setDeleteOpen(false); }}
+        onOpenChange={() => {
+          if (!isDeleting) setDeleteOpen(false);
+        }}
       />
     </Theme>
   );

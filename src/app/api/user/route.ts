@@ -48,9 +48,14 @@ export const POST = async (request: Request) => {
   }
 };
 
-export const DELETE = async () => {
+export const DELETE = async (request: Request) => {
   const session = await auth();
   if (!session?.user?.id) return unauthorized();
+
+  const body = await request.json().catch(() => null);
+  if (body?.userId !== session.user.id) {
+    return NextResponse.json({ error: "Confirm the current account before deleting it" }, { status: 409 });
+  }
 
   try {
     const result = await deleteUserAccount(session.user.id);

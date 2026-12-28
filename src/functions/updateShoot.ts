@@ -8,22 +8,18 @@ export const updateShoot = async ({
   userId,
   notes,
   completed,
+  expectedVersion,
 }: {
   shootId: string;
   userId: string;
-  notes?: string;
+  notes?: string | null;
   completed?: boolean;
+  expectedVersion: number;
 }) => {
   return db.transaction(async (tx) => {
-    const id = await lockOwnedShoot(tx, shootId, userId);
-    const result = {
-      acknowledged: true,
-      matchedCount: 0,
-      modifiedCount: 0,
-      upsertedCount: 0,
-      upsertedId: null,
-    };
-    if (!id) return result;
+    const shoot = await lockOwnedShoot(tx, shootId, userId);
+    if (!shoot) return "not-found" as const;
+    if (shoot.version !== expectedVersion) return "conflict" as const;
 
     const now = new Date();
     await tx
@@ -33,9 +29,11 @@ export const updateShoot = async ({
         completed,
         completedAt: completed === undefined ? undefined : completed ? now : null,
         updatedAt: now,
+        version: shoot.version + 1,
+        lastMutationId: null,
       })
-      .where(eq(shoots.id, id));
+      .where(eq(shoots.id, shoot.id));
 
-    return { ...result, matchedCount: 1, modifiedCount: 1 };
+    return "updated" as const;
   });
 };

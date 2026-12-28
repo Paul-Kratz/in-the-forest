@@ -1,148 +1,110 @@
 const mockAuth = jest.fn();
 const mockUpdateRound = jest.fn();
-const mockGetShoot = jest.fn();
 
-jest.mock("@/lib/auth", () => ({
-  auth: mockAuth,
-}));
-
-jest.mock("@/functions/updateRound", () => ({
-  updateRound: mockUpdateRound,
-}));
-
-jest.mock("@/functions/getShoot", () => ({
-  getShoot: mockGetShoot,
-}));
+jest.mock("@/lib/auth", () => ({ auth: mockAuth }));
+jest.mock("@/functions/updateRound", () => ({ updateRound: mockUpdateRound }));
 
 import { PATCH } from "./route";
 
-describe("/api/roundScore", () => {
-  const validShootId = "507f1f77bcf86cd799439011";
-  const validParticipantId = "507f1f77bcf86cd799439012";
+const mutation = {
+  participantId: "507f1f77bcf86cd799439012",
+  shootId: "507f1f77bcf86cd799439011",
+  roundNumber: 1,
+  score: 20,
+  mutationId: "701711d5-0d52-43ed-a952-d680026ca8a3",
+  expectedVersion: 0,
+  createdAt: 1_722_514_900_000,
+};
 
+function patch(changes: Record<string, unknown> = {}) {
+  return PATCH(new Request("http://localhost:3000/api/roundScore", {
+    method: "PATCH",
+    body: JSON.stringify({ ...mutation, ...changes }),
+  }) as never);
+}
+
+describe("/api/roundScore", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockAuth.mockResolvedValue({ user: { id: "session-user" } });
   });
 
   it("returns 401 when unauthenticated", async () => {
     mockAuth.mockResolvedValue(null);
 
-    const request = new Request("http://localhost:3000/api/roundScore", {
-      method: "PATCH",
-      body: JSON.stringify({
-        participantId: validParticipantId,
-        shootId: validShootId,
-        roundNumber: 1,
-        score: 20,
-      }),
-    });
-
-    const response = await PATCH(request as never);
+    const response = await patch();
 
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "Unauthorized" });
+    expect(mockUpdateRound).not.toHaveBeenCalled();
   });
 
-  it("returns 404 when the shoot does not exist or the user is not the creator", async () => {
-    mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-    mockUpdateRound.mockResolvedValue({ matchedCount: 0, modifiedCount: 0 });
+  it("returns 404 when the shoot or participant score does not exist or is forbidden", async () => {
+    mockUpdateRound.mockResolvedValue(null);
 
-    const request = new Request("http://localhost:3000/api/roundScore", {
-      method: "PATCH",
-      body: JSON.stringify({
-        participantId: validParticipantId,
-        shootId: validShootId,
-        roundNumber: 1,
-        score: 20,
-      }),
-    });
-
-    const response = await PATCH(request as never);
+    const response = await patch();
 
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({
-      error: "Round score not found or forbidden",
-    });
-    expect(mockUpdateRound).toHaveBeenCalledWith({
-      participantId: validParticipantId,
-      shootId: validShootId,
-      userId: "session-user",
-      roundNumber: 1,
-      score: 20,
-    });
+    expect(await response.json()).toEqual({ error: "Round score not found or forbidden" });
+    expect(mockUpdateRound).toHaveBeenCalledWith({ ...mutation, userId: "session-user" });
   });
 
-  it("returns 404 when the participant score row does not exist", async () => {
-    mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-    mockUpdateRound.mockResolvedValue({ matchedCount: 0, modifiedCount: 0 });
+  it("returns 409 when the score update conflicts with the current shoot", async () => {
+    mockUpdateRound.mockResolvedValue("conflict");
 
-    const request = new Request("http://localhost:3000/api/roundScore", {
-      method: "PATCH",
-      body: JSON.stringify({
-        participantId: validParticipantId,
-        shootId: validShootId,
-        roundNumber: 1,
-        score: 20,
-      }),
-    });
+    const response = await patch();
 
-    const response = await PATCH(request as never);
-
-    expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({
-      error: "Round score not found or forbidden",
-    });
+    expect(response.status).toBe(409);
   });
 
-  it("updates a participant score when the creator is authorized", async () => {
-    const shoot = { id: "shoot-1" };
+  it.each([16, null])("returns only the receipt when the creator records score %s", async (score) => {
+    const receipt = { mutationId: mutation.mutationId, version: 1 };
+    mockUpdateRound.mockResolvedValue(receipt);
 
-    mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-    mockUpdateRound.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
-    mockGetShoot.mockResolvedValue(shoot);
-
-    const request = new Request("http://localhost:3000/api/roundScore", {
-      method: "PATCH",
-      body: JSON.stringify({
-        participantId: validParticipantId,
-        shootId: validShootId,
-        roundNumber: 2,
-        score: 16,
-      }),
-    });
-
-    const response = await PATCH(request as never);
+    const response = await patch({ roundNumber: 2, score, userId: "spoofed-user" });
 
     expect(mockUpdateRound).toHaveBeenCalledWith({
-      participantId: validParticipantId,
-      shootId: validShootId,
-      userId: "session-user",
+      ...mutation,
       roundNumber: 2,
-      score: 16,
+      score,
+      userId: "session-user",
     });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(shoot);
+    expect(await response.json()).toEqual(receipt);
   });
 
   it("returns 400 for malformed participant or shoot ids", async () => {
-    mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-
-    const response = await PATCH(
-      new Request("http://localhost:3000/api/roundScore", {
-        method: "PATCH",
-        body: JSON.stringify({
-          participantId: "bad-id",
-          shootId: validShootId,
-          roundNumber: 1,
-          score: 20,
-        }),
-      }) as never,
-    );
+    const response = await patch({ participantId: "bad-id" });
 
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({
-      error: "Invalid participantId or shootId",
-    });
+    expect(await response.json()).toEqual({ error: "Invalid participantId or shootId" });
+    expect(mockUpdateRound).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { mutationId: undefined, expectedVersion: undefined, createdAt: undefined },
+    { mutationId: "bad-id" },
+    { expectedVersion: -1 },
+    { expectedVersion: 0.5 },
+    { expectedVersion: "0" },
+    { createdAt: -1 },
+    { createdAt: 12.5 },
+    { createdAt: 253_402_300_800_000 },
+    { createdAt: "1722514900000" },
+  ])("rejects malformed or legacy score writes containing %j", async (changes) => {
+    const response = await patch(changes);
+
+    expect(response.status).toBe(400);
+    expect(mockUpdateRound).not.toHaveBeenCalled();
+  });
+
+  it("rejects a non-finite score", async () => {
+    const response = await PATCH(new Request("http://localhost:3000/api/roundScore", {
+      method: "PATCH",
+      body: JSON.stringify({ ...mutation, score: "out-of-range" }).replace('"out-of-range"', "1e309"),
+    }) as never);
+
+    expect(response.status).toBe(400);
     expect(mockUpdateRound).not.toHaveBeenCalled();
   });
 });

@@ -27,7 +27,7 @@ it("keeps shared shoots, participant IDs, and scores while deleting account reco
       { ...shootValues, createdBy: userId },
       { ...shootValues, createdBy: userId },
       { ...shootValues, createdBy: userId },
-      { ...shootValues, createdBy: otherUserId },
+      { ...shootValues, createdBy: otherUserId, version: 5, lastMutationId: "4be5c093-e83a-4cf1-b49a-0f36725f3824" },
       { ...shootValues, createdBy: userId },
     ])
     .returning();
@@ -65,12 +65,14 @@ it("keeps shared shoots, participant IDs, and scores while deleting account reco
     anonymizedShoots: 3,
   });
 
-  const remainingShoots = await db.select({ id: shoots.id, createdBy: shoots.createdBy }).from(shoots);
+  const remainingShoots = await db
+    .select({ id: shoots.id, createdBy: shoots.createdBy, version: shoots.version, lastMutationId: shoots.lastMutationId })
+    .from(shoots);
   expect(remainingShoots).toHaveLength(3);
   expect(remainingShoots).toEqual(expect.arrayContaining([
-    { id: shared.id, createdBy: userId },
-    { id: withGuest.id, createdBy: userId },
-    { id: joined.id, createdBy: otherUserId },
+    { id: shared.id, createdBy: userId, version: 1, lastMutationId: null },
+    { id: withGuest.id, createdBy: userId, version: 1, lastMutationId: null },
+    { id: joined.id, createdBy: otherUserId, version: 6, lastMutationId: null },
   ]));
   expect(remainingShoots.map(({ id }) => id)).not.toContain(empty.id);
   const remainingArcherRows = await db.select().from(participants);

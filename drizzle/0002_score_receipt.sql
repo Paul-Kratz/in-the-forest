@@ -1,0 +1,1 @@
+ALTER TABLE "shoots" ADD COLUMN "last_mutation_id" text;
