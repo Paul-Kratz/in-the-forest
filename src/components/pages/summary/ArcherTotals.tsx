@@ -1,5 +1,5 @@
 import { getPegColorHex, getPegColorLabel } from "@/constants";
-import { ShootParticipant } from "@/models";
+import type { ShootParticipant } from "@/models";
 
 export function ArcherTotals({ participants, totalStations }: {
   participants: ShootParticipant[];
@@ -19,7 +19,7 @@ export function ArcherTotals({ participants, totalStations }: {
         {participants.map(participant => (
           <tr key={participant.id}>
             <th scope="row" className="py-4 pr-3 text-left font-normal">
-              <span className="block font-semibold wrap-anywhere">{participant.getParticipantLabel()}</span>
+              <span className="block font-semibold wrap-anywhere">{participant.label}</span>
               <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                 {participant.pegColor && <span className="inline-flex items-center gap-1.5">
                   <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full border border-foreground/30" style={{ backgroundColor: getPegColorHex(participant.pegColor) }} />

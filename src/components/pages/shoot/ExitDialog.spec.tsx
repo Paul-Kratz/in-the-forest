@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import Cookies from "js-cookie";
 import { Theme } from "@radix-ui/themes";
-import { Shoot } from "@/models";
 import { createTestShootData } from "@/testFixtures/shoot";
 import { ExitDialog } from "./ExitDialog";
 
@@ -12,7 +11,7 @@ jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("js-cookie", () => ({ remove: jest.fn(), set: jest.fn() }));
 
 const renderExitDialog = (notes: string | null = null, finished = false) => {
-  render(<Theme><ExitDialog shoot={Shoot.from(createTestShootData({ notes }), "user-1")} isShootFinished={finished} triggerComponent={<button>Open dialog</button>} /></Theme>);
+  render(<Theme><ExitDialog shoot={createTestShootData({ notes })} isShootFinished={finished} triggerComponent={<button>Open dialog</button>} /></Theme>);
   fireEvent.click(screen.getByRole("button", { name: "Open dialog" }));
 };
 beforeEach(() => { jest.clearAllMocks(); mockMutateAsync.mockResolvedValue(undefined); });
@@ -52,7 +51,7 @@ it("never submits an untouched blank field when finishing a stale shoot", async 
 it("shows refreshed notes until edited, discards cancelled edits and allows an explicit clear", async () => {
   const dialog = (notes: string | null) => (
     <Theme>
-      <ExitDialog shoot={Shoot.from(createTestShootData({ notes }), "user-1")}
+      <ExitDialog shoot={createTestShootData({ notes })}
         isShootFinished triggerComponent={<button>Open dialog</button>} />
     </Theme>
   );
@@ -84,7 +83,7 @@ it("retains the dialog and edited notes after failure, without clearing the cook
 });
 
 it("keeps Cancel available when scores become pending with the dialog open", () => {
-  const shoot = Shoot.from(createTestShootData(), "user-1");
+  const shoot = createTestShootData();
   const dialog = render(<Theme><ExitDialog shoot={shoot} defaultOpen /></Theme>);
   const save = screen.getByRole("button", { name: "Save & Exit" });
   expect(save).toBeEnabled();

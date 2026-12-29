@@ -21,6 +21,28 @@ beforeEach(async () => {
 });
 afterAll(() => localDb.delete());
 
+it("wraps to the next unscored archer, skips misses and stays on a cleared score", async () => {
+  const participants = ["A", "B", "C"].map(id => ({
+    ...shoot.participants[0],
+    id,
+    scores: [
+      { roundNumber: 2, score: 20 },
+      { roundNumber: 1, score: id === "A" ? 0 : null },
+    ],
+  }));
+  await saveLocalShoot({ ...card, shoot: { ...shoot, participants } });
+  const selected = async () => (await localDb.shoots.get(card.id))?.selectedParticipantId;
+
+  await saveLocalScore({ ...input, participantId: "C" });
+  expect(await selected()).toBe("B");
+  await saveLocalScore({ ...input, participantId: "C", score: null });
+  expect(await selected()).toBe("C");
+  await saveLocalScore({ ...input, participantId: "B", score: 10 });
+  expect(await selected()).toBe("C");
+  await saveLocalScore({ ...input, participantId: "C", score: 14 });
+  expect(await selected()).toBe("C");
+});
+
 it("ignores an older GET that finishes after confirmation", async () => {
   await saveLocalShoot(card);
   await saveLocalScore(input);

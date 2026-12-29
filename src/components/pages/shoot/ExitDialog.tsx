@@ -1,7 +1,7 @@
 "use client";
 import { useUpdateShoot } from "@/hooks/queries";
 import { ScoreQueueError } from "@/functions/localDb";
-import { Shoot } from "@/models";
+import type { IShootDenormalized } from "@/models";
 import { Button, Dialog, TextArea } from "@radix-ui/themes";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -14,7 +14,7 @@ import { scorebookStyles, scorebookTheme } from "@/components/shared/scorebookTh
 type ExitDialogProps = {
   isShootFinished?: boolean;
   disableSave?: boolean;
-  shoot: Shoot;
+  shoot: IShootDenormalized;
   triggerComponent?: React.ReactNode;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -64,7 +64,7 @@ export const ExitDialog = ({
       setSaveError(null);
       await mutateAsync({
         shootId: shoot.id,
-        expectedVersion: shoot.version,
+        expectedVersion: shoot.__v,
         ...(notesDraft !== undefined && { notes: notesDraft }),
         completed: isShootFinished,
       });

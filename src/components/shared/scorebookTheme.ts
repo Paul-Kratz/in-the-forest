@@ -5,8 +5,6 @@ export const scorebookTheme = {
   "--background": "#f2eee3",
   "--foreground": "#263728",
   "--card": "#fffcf5",
-  "--popover": "#fffcf5",
-  "--popover-foreground": "#263728",
   "--muted-foreground": "#60634f",
   "--border": "#d7d0be",
   "--input": "#7f876f",

@@ -2,7 +2,7 @@ import { ACTIVE_SHOOT_COOKIE } from "@/constants";
 import { getLocalShoot, hasPendingScores, saveLocalShoot, ScoreQueueError, withShootLock } from "@/functions/localDb";
 import { clearFinishedShoot, forgetOfflineShoot, offlineRevision, restoreOfflineShoot } from "@/functions/offlineAccess";
 import { queryClient } from "@/lib/queryClient";
-import { IShootDenormalized, Shoot } from "@/models";
+import type { IShootDenormalized } from "@/models";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Cookies from "js-cookie";
 
@@ -136,7 +136,6 @@ export const useUpdateUsername = () => {
       if (!response.ok) {
         throw new Error("Error updating username");
       }
-      queryClient.invalidateQueries({ queryKey: ["currentUser"] });
       return response;
     },
   });
@@ -189,48 +188,15 @@ export function useDeleteShoot() {
   });
 }
 
-export function useGetParticipatedShoots(currentUserId: string | null) {
-  const { data, isLoading, isError, refetch, isFetching } = useQuery({
-    queryKey: ["participatedShoots"],
-    queryFn: async () => {
+export function useGetParticipatedShoots(currentUserId: string) {
+  return useQuery({
+    queryKey: ["participatedShoots", currentUserId],
+    queryFn: async (): Promise<IShootDenormalized[]> => {
       const response = await fetch("/api/shoot/participated");
-      if (!response.ok) {
-        throw new Error("Error retrieving participated shoots");
-      }
+      if (!response.ok) throw new Error("Error retrieving participated shoots");
       return response.json();
     },
   });
-
-  if (isLoading || !data) {
-    return {
-      participatedShoots: [],
-      trackedShoots: [],
-      isLoading,
-      isError,
-      refetch,
-      isFetching,
-    };
-  }
-
-  const shoots = (data as IShootDenormalized[]).map((shoot) =>
-    Shoot.from(shoot, currentUserId ?? ""),
-  );
-  const participatedShoots = shoots.sort(
-    (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
-  );
-
-  const trackedShoots = participatedShoots.filter((shoot) =>
-    currentUserId ? shoot.isCreatedBy(currentUserId) : false,
-  );
-
-  return {
-    participatedShoots,
-    trackedShoots,
-    isLoading: false,
-    isError,
-    refetch,
-    isFetching,
-  };
 }
 
 export const useVerifyAccessCode = () => {

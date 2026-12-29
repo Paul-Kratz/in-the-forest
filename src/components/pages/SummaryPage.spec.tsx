@@ -1,9 +1,10 @@
+import { renderPage } from "@/testFixtures/renderPage";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SummaryPage } from "./SummaryPage";
 import { ScoreQueueError } from "@/functions/localDb";
 import { createTestShootData, testUser } from "@/testFixtures/shoot";
 import type { IShootDenormalized } from "@/models";
-import { Shoot } from "@/models";
+import { participantView } from "@/models";
 import { StationBreakdownCard } from "./summary/StationBreakdownCard";
 
 jest.mock("@/fonts/oswald", () => ({ oswald: { className: "oswald" } }));
@@ -25,7 +26,7 @@ beforeEach(() => {
 });
 
 const renderSummary = (overrides: Partial<IShootDenormalized> = {}) =>
-  render(<SummaryPage currentUser={testUser} shootInfo={createTestShootData(overrides)} />);
+  renderPage(<SummaryPage currentUserId={testUser.id} shootInfo={createTestShootData(overrides)} />);
 
 it("leads with group totals and omits repeated headline statistics", () => {
   renderSummary();
@@ -104,7 +105,7 @@ it("shows only meaningful notes and identifies the tracker once", () => {
   const { rerender } = renderSummary({ notes: "Sunny morning" });
   expect(screen.getByText("Sunny morning")).toBeInTheDocument();
   expect(screen.getByText("Tracked by you")).toBeInTheDocument();
-  rerender(<SummaryPage currentUser={testUser} shootInfo={createTestShootData({ createdBy: "someone-else", notes: "   " })} />);
+  rerender(<SummaryPage currentUserId={testUser.id} shootInfo={createTestShootData({ createdBy: "someone-else", notes: "   " })} />);
   expect(screen.queryByText("Notes")).not.toBeInTheDocument();
   expect(screen.queryByText("No notes")).not.toBeInTheDocument();
   expect(screen.queryByText("Tracked by you")).not.toBeInTheDocument();
@@ -171,10 +172,10 @@ it("omits the detail sections entirely when no score breakdown is visible", () =
 
 it("never renders redacted participants as gray station cards", () => {
   const data = createTestShootData();
-  const shoot = Shoot.from({ ...data, participants: [{
+  const participant = participantView({
     ...data.participants[0], scores: [], scoreDetailsVisible: false,
-  }] }, testUser.id);
-  const { container } = render(<StationBreakdownCard participants={shoot.participants} totalStations={2} />);
+  }, testUser.id);
+  const { container } = render(<StationBreakdownCard participants={[participant]} totalStations={2} />);
   expect(container).toBeEmptyDOMElement();
 });
 
@@ -220,7 +221,7 @@ it("locks confirmation and cancellation while deletion is pending", () => {
   const { rerender } = renderSummary();
   fireEvent.click(screen.getByRole("button", { name: "Delete shoot" }));
   mockDeleting = true;
-  rerender(<SummaryPage currentUser={testUser} shootInfo={createTestShootData()} />);
+  rerender(<SummaryPage currentUserId={testUser.id} shootInfo={createTestShootData()} />);
   const dialog = screen.getByRole("alertdialog");
   for (const button of within(dialog).getAllByRole("button")) expect(button).toBeDisabled();
   fireEvent.keyDown(dialog, { key: "Escape" });

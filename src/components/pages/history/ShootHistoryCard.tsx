@@ -1,35 +1,40 @@
 "use client";
 
 import { CLUBS } from "@/constants";
-import { Shoot } from "@/models";
+import { isParticipantUser } from "@/helpers/shootScoreVisibility";
+import type { IShootDenormalized } from "@/models";
 import { ChevronRight } from "lucide-react";
 import { formatHistoryDate } from "./historyUtils";
 
 type ShootHistoryCardProps = {
   onOpenSummary: (shootId: string) => void;
-  shoot: Shoot;
-  showUserScore?: boolean;
+  shoot: IShootDenormalized;
+  currentUserId: string;
 };
 
 export function ShootHistoryCard({
   onOpenSummary,
   shoot,
-  showUserScore = false,
+  currentUserId,
 }: ShootHistoryCardProps) {
-  const userParticipant = showUserScore ? shoot.currentUserParticipant : null;
+  const userParticipant = shoot.participants.find(p => isParticipantUser(p, currentUserId));
   const metricLabel = userParticipant ? "Your score" : "Top score";
   const metricValue =
-    userParticipant?.totalScore ?? shoot.topScorer?.totalScore ?? "—";
+    userParticipant?.totalScore ?? (shoot.participants.length
+      ? Math.max(...shoot.participants.map(p => p.totalScore))
+      : "—");
   const clubName = CLUBS[shoot.clubId]?.name ?? shoot.clubId;
-  const date = formatHistoryDate(shoot.createdAt.getTime());
+  const date = formatHistoryDate(shoot.createdAt);
 
   return (
-    <article className="border-b border-border pb-1">
-      <div>
+    <li className="relative pb-5 pl-5 last:pb-0 sm:pl-7">
+      <span aria-hidden="true" className="absolute top-0.5 -left-2 h-4 w-4 rounded-full border-2 border-background bg-primary ring-4 ring-background" />
+      <time dateTime={date.dateTime} className="mb-1 block text-sm leading-5 text-muted-foreground">{date.label}</time>
+      <article className="border-b border-border pb-1">
         <button
           type="button"
           onClick={() => onOpenSummary(shoot.id)}
-          aria-label={`Open shoot from ${date} at ${clubName}, ${metricLabel.toLowerCase()} ${metricValue}`}
+          aria-label={`Open shoot from ${date.label} at ${clubName}, ${metricLabel.toLowerCase()} ${metricValue}`}
           className="block min-h-11 w-full min-w-0 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground"
         >
           <span className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3">
@@ -64,7 +69,7 @@ export function ShootHistoryCard({
             {shoot.participants.length === 1 ? "archer" : "archers"}
           </span>
         </div>
-      </div>
-    </article>
+      </article>
+    </li>
   );
 }

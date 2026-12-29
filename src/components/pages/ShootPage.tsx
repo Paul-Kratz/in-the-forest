@@ -1,7 +1,8 @@
 "use client";
 
-import { IUser, Shoot } from "@/models";
-import { Button, Theme } from "@radix-ui/themes";
+import { type IUser, participantView, scoreAt } from "@/models";
+import { CLUBS } from "@/constants";
+import { Button } from "@radix-ui/themes";
 import { TreePine } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -15,7 +16,6 @@ import { ScoreRecovery } from "./shoot/ScoreRecovery";
 import { ParticipantSelector } from "./shoot/ParticipantSelector";
 import { ScorePanel } from "./shoot/ScorePanel";
 import { StationNavigationCard } from "./shoot/StationNavigationCard";
-import { scorebookTheme } from "../shared/scorebookTheme";
 import { oswald } from "@/fonts/oswald";
 import { OptionsDropdown } from "./shoot/OptionsDropdown";
 import { ScorebookHeader } from "../shared/ScorebookHeader";
@@ -69,10 +69,10 @@ function ShootStation({ currentStation: initialStation, currentUser, shootId, se
 
   const { snapshot, busy, save, error: saveError } = useLocalShoot(localId, currentUser.id, !!syncNow);
   const local = localId && snapshot ? snapshot.local : undefined;
-  const shootData = local?.shoot ?? card?.shoot;
-  const shoot = useMemo(
-    () => (shootData ? Shoot.from(shootData, currentUser.id) : null),
-    [shootData, currentUser.id],
+  const shoot = local?.shoot ?? card?.shoot;
+  const participants = useMemo(
+    () => shoot?.participants.map(p => participantView(p, currentUser.id)) ?? [],
+    [shoot, currentUser.id],
   );
 
   // A direct link chooses the opening station. Offline resume uses the saved position.
@@ -139,10 +139,12 @@ function ShootStation({ currentStation: initialStation, currentUser, shootId, se
       <ScorebookStatus title="Opening station" loadingLabel="Loading station" />
     );
   }
-  const participants = shoot.participants;
-
-  const selectedParticipant = shoot.getParticipantById(position?.selectedParticipantId ?? null) ?? shoot.firstParticipant;
-  const currentScore = selectedParticipant?.getScoreForStation(currentStation) ?? null;
+  const selectedParticipant = participants.find(p => p.id === position?.selectedParticipantId) ?? participants[0] ?? null;
+  const currentScore = selectedParticipant ? scoreAt(selectedParticipant, currentStation) : null;
+  const remainingScoreCount = shoot.totalScoreSlots - shoot.scoredCount;
+  const stationCompletionCounts = Array.from({ length: shoot.totalStations }, (_, i) =>
+    participants.filter(p => scoreAt(p, i + 1) !== null).length,
+  );
   const participantCount = participants.length;
   const disabled = busy || (!readOnly && (!syncNow || !local || opening));
   const scoringDisabled = disabled || !syncNow || !local;
@@ -175,18 +177,9 @@ function ShootStation({ currentStation: initialStation, currentUser, shootId, se
     : legacy ? "Review your earlier scores before continuing." : error;
   const warning = saveError || reviewMessage ||
     (snapshot === null && "Couldn’t check your scores. Finish and exit are disabled.");
-  const canGoPrevious = currentStation - 1 > 0;
-  const canGoNext = currentStation < shoot.totalStations;
 
   return (
-    <Theme
-      accentColor="green"
-      grayColor="olive"
-      radius="small"
-      panelBackground="solid"
-      style={scorebookTheme}
-      className="flex min-h-dvh flex-col bg-background text-foreground"
-    >
+    <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <ScorebookHeader
         rightSlot={
           <OptionsDropdown shoot={shoot} disableExit={disableExit} />
@@ -195,9 +188,9 @@ function ShootStation({ currentStation: initialStation, currentUser, shootId, se
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-5 px-5 pt-6 pb-28 sm:px-8 sm:pt-8">
         <div>
           <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            <p>{shoot.clubData?.name}</p>
+            <p>{CLUBS[shoot.clubId]?.name}</p>
             <p>
-              {shoot.stationCompletionCounts[currentStation - 1] ?? 0}/
+              {stationCompletionCounts[currentStation - 1] ?? 0}/
               {participantCount} scored
             </p>
           </div>
@@ -209,7 +202,7 @@ function ShootStation({ currentStation: initialStation, currentUser, shootId, se
             </h1>
             {selectedParticipant && (
               <h2 className="min-w-0 wrap-break-word text-base font-semibold">
-                {selectedParticipant.getParticipantLabel()}
+                {selectedParticipant.label}
                 {selectedParticipant.isGuest && (
                   <span className="ml-2 text-sm font-normal text-muted-foreground">
                     Guest
@@ -256,9 +249,9 @@ function ShootStation({ currentStation: initialStation, currentUser, shootId, se
 
         {currentStation === shoot.totalStations && (
           <div className="justify-center flex flex-col mx-4 my-2">
-            {shoot.remainingScoreCount > 0 && (
+            {remainingScoreCount > 0 && (
               <p className="text-xs text-red-700 mb-2 text-center">
-                You have {shoot.remainingScoreCount} scores left to track. Are
+                You have {remainingScoreCount} scores left to track. Are
                 you sure you want to finish the shoot?
               </p>
             )}
@@ -288,15 +281,13 @@ function ShootStation({ currentStation: initialStation, currentUser, shootId, se
       </main>
 
       <StationNavigationCard
-        canGoNext={canGoNext}
-        canGoPrevious={canGoPrevious}
         currentStation={currentStation}
         disabled={disabled}
         onStationChange={next => changePosition(next, null)}
         participantCount={participantCount}
-        stationCompletionCounts={shoot.stationCompletionCounts}
+        stationCompletionCounts={stationCompletionCounts}
         totalStations={shoot.totalStations}
       />
-    </Theme>
+    </div>
   );
 }

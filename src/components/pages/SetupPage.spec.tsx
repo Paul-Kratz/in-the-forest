@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { renderPage } from "@/testFixtures/renderPage";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import Cookies from "js-cookie";
 import { useScoreSync } from "@/hooks/useScoreSync";
 import { SetupPage } from "./SetupPage";
-import type { IUser } from "@/models";
 
 const mockPush = jest.fn();
 let mockPendingShoot: { id: string; local?: { currentStation: number; syncVersion?: 1 } } | null = null;
@@ -33,22 +33,18 @@ jest.mock("@/components/pages/setup/AddUsernameDialog", () => ({
   AddUsernameDialog: () => <div data-testid="add-username-dialog" />,
 }));
 
-const mockCurrentUser: IUser = {
+const mockCurrentUser = {
   id: "user-1",
   name: "Alice",
   email: "alice@example.com",
-  createdAt: new Date("2025-01-01"),
-  updatedAt: new Date("2025-01-01"),
 };
 
-const mockUsers: IUser[] = [
+const mockUsers = [
   mockCurrentUser,
   {
     id: "user-2",
     name: "Bob",
     email: "bob@example.com",
-    createdAt: new Date("2025-01-01"),
-    updatedAt: new Date("2025-01-01"),
   },
 ];
 
@@ -80,7 +76,7 @@ describe("SetupPage", () => {
   });
 
   it("creates a shoot with a registered archer and navigates with the client router", async () => {
-    render(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
+    renderPage(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
 
     fireEvent.change(screen.getByLabelText("Add archer by name"), {
       target: { value: "Bob" },
@@ -109,7 +105,7 @@ describe("SetupPage", () => {
 
   it("adds a frequent companion as a member and restores the shortcut on removal", async () => {
     const companion = { ...mockUsers[1], name: "Bob Lee Taylor" };
-    render(
+    renderPage(
       <SetupPage
         users={[mockCurrentUser, companion]}
         companions={[companion]}
@@ -139,7 +135,7 @@ describe("SetupPage", () => {
   });
 
   it("keeps search and companion suggestions in sync", () => {
-    render(
+    renderPage(
       <SetupPage users={mockUsers} companions={mockUsers} currentUser={mockCurrentUser} />,
     );
 
@@ -156,7 +152,7 @@ describe("SetupPage", () => {
 
   it.each(["7", "007", "#007"])("adds a registered archer by number %s", (query) => {
     const member = { ...mockUsers[1], userNumber: 7 };
-    render(
+    renderPage(
       <SetupPage users={[mockCurrentUser, member]} currentUser={mockCurrentUser} />,
     );
 
@@ -169,21 +165,22 @@ describe("SetupPage", () => {
     expect(screen.getByRole("button", { name: "Add archer" })).toBeDisabled();
   });
 
-  it.each(["7", "#0007"])("shows the member submitted by %s first and only once", (query) => {
+  it.each([
+    ["7", ["#007", "#017", "#027", "#037"]],
+    ["#0007", ["#007"]],
+  ])("shows the member submitted by %s first and only once", (query, expectedResults) => {
     const members = [17, 27, 37, 47, 7].map((userNumber) => ({
       ...mockUsers[1],
       id: `user-${userNumber}`,
       name: `Archer ${userNumber}`,
       userNumber,
     }));
-    render(<SetupPage users={members} currentUser={mockCurrentUser} />);
+    renderPage(<SetupPage users={members} currentUser={mockCurrentUser} />);
     const input = screen.getByLabelText("Add archer by name");
     fireEvent.change(input, { target: { value: query } });
 
-    const results = screen.getAllByText(/^#\d+$/);
-    expect(results[0]).toHaveTextContent("#007");
-    expect(screen.getAllByText("#007")).toHaveLength(1);
-    expect(results.length).toBeLessThanOrEqual(4);
+    const results = screen.getAllByText(/^#\d+$/).map((result) => result.textContent);
+    expect(results).toEqual(expectedResults);
     fireEvent.submit(input.closest("form")!);
     expect(screen.getByRole("button", { name: "Remove Archer 7" })).toBeEnabled();
   });
@@ -193,7 +190,7 @@ describe("SetupPage", () => {
       { ...mockUsers[1], userNumber: 7 },
       { ...mockUsers[1], id: "user-3", name: "007", userNumber: 8 },
     ];
-    render(<SetupPage users={members} currentUser={mockCurrentUser} />);
+    renderPage(<SetupPage users={members} currentUser={mockCurrentUser} />);
     const input = screen.getByLabelText("Add archer by name");
     fireEvent.change(input, { target: { value: "007" } });
     fireEvent.click(screen.getByRole("button", { name: "Add archer" }));
@@ -205,7 +202,7 @@ describe("SetupPage", () => {
   });
 
   it("shows a resume action when there is an active shoot", async () => {
-    render(
+    renderPage(
       <SetupPage
         activeShootId="shoot-123"
         users={mockUsers}
@@ -222,7 +219,7 @@ describe("SetupPage", () => {
 
   it("shows one normal resume action for pending scores and blocks new shoots", async () => {
     mockPendingShoot = { id: "shoot-pending", local: { currentStation: 3, syncVersion: 1 } };
-    render(<SetupPage activeShootId="shoot-active" users={mockUsers} currentUser={mockCurrentUser} />);
+    renderPage(<SetupPage activeShootId="shoot-active" users={mockUsers} currentUser={mockCurrentUser} />);
     expect(useScoreSync).toHaveBeenCalledWith("shoot-pending", mockCurrentUser.id, "background");
     expect(screen.getAllByRole("button", { name: "Resume Shoot" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /Recover/ })).not.toBeInTheDocument();
@@ -232,10 +229,10 @@ describe("SetupPage", () => {
   });
 
   it("includes guest names when creating a shoot", async () => {
-    render(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
+    renderPage(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
 
     fireEvent.change(screen.getByLabelText("Add archer by name"), {
-      target: { value: "Charlie" },
+      target: { value: "  Charlie  " },
     });
     fireEvent.click(screen.getByText('Add guest "Charlie"'));
     fireEvent.click(screen.getByText("Start Shoot"));
@@ -257,8 +254,54 @@ describe("SetupPage", () => {
     });
   });
 
+  it("uses a refreshed account name without losing the selected peg", () => {
+    const { rerender } = renderPage(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
+    chooseOption("Peg for Alice", "Yellow peg");
+    const renamed = { ...mockCurrentUser, name: "Alex" };
+    rerender(<SetupPage users={[renamed]} currentUser={renamed} />);
+
+    fireEvent.change(screen.getByLabelText("Add archer by name"), { target: { value: "alex" } });
+    expect(screen.getByRole("button", { name: "Add archer" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Peg for Alex" })).toHaveTextContent("Yellow peg");
+  });
+
+  it("rejects guest names that match selected archers after trimming and ignoring case", () => {
+    renderPage(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
+
+    const input = screen.getByLabelText("Add archer by name");
+    const add = screen.getByRole("button", { name: "Add archer" });
+
+    fireEvent.change(input, { target: { value: "Bob" } });
+    fireEvent.click(add);
+    fireEvent.change(input, { target: { value: "Charlie" } });
+    fireEvent.click(add);
+
+    expect(input).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Remove Bob" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Remove Charlie" })).toBeEnabled();
+
+    for (const name of ["Alice", "Bob", "Charlie"]) {
+      fireEvent.change(input, { target: { value: `  ${name.toUpperCase()}  ` } });
+      expect(add).toBeDisabled();
+      expect(screen.queryByRole("button", { name: /Add guest/ })).toBeNull();
+    }
+  });
+
+  it("uses the signed-in archer's fallback name even without a directory entry", () => {
+    renderPage(
+      <SetupPage users={[]} currentUser={{ ...mockCurrentUser, name: null }} />,
+    );
+
+    expect(screen.getByText(mockCurrentUser.email)).toBeInTheDocument();
+    expect(screen.getByTestId("add-username-dialog")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Add archer by name"), {
+      target: { value: mockCurrentUser.email },
+    });
+    expect(screen.getByRole("button", { name: "Add archer" })).toBeDisabled();
+  });
+
   it("allows the signed-in archer to start a solo shoot", async () => {
-    render(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
+    renderPage(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
 
     fireEvent.click(screen.getByText("Start Shoot"));
 
@@ -277,7 +320,7 @@ describe("SetupPage", () => {
   });
 
   it("includes the current user's selected peg colour", async () => {
-    render(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
+    renderPage(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
 
     chooseOption("Peg for Alice", "Yellow peg");
     fireEvent.click(screen.getByText("Start Shoot"));
@@ -297,7 +340,7 @@ describe("SetupPage", () => {
   });
 
   it("keeps peg editing separate from archer identity and removal", () => {
-    render(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
+    renderPage(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
 
     fireEvent.change(screen.getByLabelText("Add archer by name"), {
       target: { value: "Alexandra Montgomery" },
@@ -323,7 +366,7 @@ describe("SetupPage", () => {
   });
 
   it("shows club-specific pegs and normalises incompatible selections when changing club", () => {
-    render(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
+    renderPage(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
 
     chooseOption("Club", "Marble Archers");
     const peg = screen.getByRole("combobox", { name: "Peg for Alice" });
@@ -341,7 +384,7 @@ describe("SetupPage", () => {
   });
 
   it("explains the guest name limit and clears the validation when corrected", () => {
-    render(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
+    renderPage(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
     const search = screen.getByLabelText("Add archer by name");
     fireEvent.change(search, { target: { value: "A".repeat(50) } });
     expect(screen.getByRole("button", { name: "Add archer" })).toBeEnabled();
@@ -361,7 +404,7 @@ describe("SetupPage", () => {
     const fetchMock = global.fetch as jest.Mock;
     if (failure === "server") fetchMock.mockResolvedValueOnce({ ok: false });
     else fetchMock.mockRejectedValueOnce(new Error("Offline"));
-    render(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
+    renderPage(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
     fireEvent.change(screen.getByLabelText("Add archer by name"), { target: { value: "QA Guest" } });
     fireEvent.click(screen.getByRole("button", { name: "Add archer" }));
     fireEvent.click(screen.getByRole("button", { name: "Start Shoot" }));
@@ -384,7 +427,7 @@ describe("SetupPage", () => {
         finishCreate = resolve;
       }),
     );
-    render(
+    renderPage(
       <SetupPage users={mockUsers} companions={[mockUsers[1]]} currentUser={mockCurrentUser} />,
     );
 

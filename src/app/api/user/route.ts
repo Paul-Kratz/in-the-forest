@@ -1,6 +1,6 @@
 import { MAX_GUEST_NAME_LENGTH } from "@/helpers/participantDisplay";
 import { deleteUserAccount } from "@/functions/deleteUserAccount";
-import { listDirectoryUsers, updateUserName } from "@/functions/users";
+import { updateUserName } from "@/functions/users";
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
@@ -9,18 +9,6 @@ const unauthorized = () =>
 
 const internalError = () =>
   NextResponse.json({ error: "Internal server error" }, { status: 500 });
-
-export const GET = async () => {
-  const session = await auth();
-  if (!session?.user?.id) return unauthorized();
-
-  try {
-    return NextResponse.json(await listDirectoryUsers());
-  } catch {
-    console.error("Error listing users");
-    return internalError();
-  }
-};
 
 export const POST = async (request: Request) => {
   const session = await auth();

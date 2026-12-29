@@ -12,7 +12,7 @@ declare module "next-auth" {
   }
 }
 
-export const { handlers, signIn, signOut, auth } = NextAuth({
+export const { handlers, auth } = NextAuth({
   adapter: createAuthAdapter(db),
   session: { strategy: "database" },
   logger: {

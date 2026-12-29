@@ -5,7 +5,7 @@ import { closeDb, db, resetDb } from "@/db/testDb";
 import * as account from "@/functions/deleteUserAccount";
 import { auth } from "@/lib/auth";
 import { eq } from "drizzle-orm";
-import { DELETE, GET, POST } from "./route";
+import { DELETE, POST } from "./route";
 
 jest.mock("@/lib/auth", () => ({ auth: jest.fn() }));
 jest.mock("@/lib/db", () => jest.requireActual("@/db/testDb"));
@@ -34,7 +34,6 @@ afterAll(closeDb);
 
 describe("/api/user", () => {
   it.each([
-    ["GET", GET],
     ["POST", () => POST(postRequest({ name: "Archer" }))],
     ["DELETE", () => DELETE(deleteRequest())],
   ])("returns 401 for unauthenticated %s requests", async (_method, handler) => {
@@ -44,30 +43,6 @@ describe("/api/user", () => {
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ error: "Unauthorized" });
     }
-  });
-
-  it("returns only directory fields for each authenticated GET", async () => {
-    const [teammate] = await db.insert(users)
-      .values([
-        { name: "Teammate", email: "private@example.com", userNumber: 12 },
-        { id: userId, email },
-      ])
-      .returning();
-
-    const response = await GET();
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(expect.arrayContaining([
-      { id: userId, name: null },
-      { id: teammate.id, name: "Teammate" },
-    ]));
-  });
-
-  it("returns an empty directory when there are no users", async () => {
-    const response = await GET();
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual([]);
   });
 
   it("updates the authenticated user's name while ignoring other fields", async () => {

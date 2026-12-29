@@ -1,160 +1,135 @@
 "use client";
 
+import { getPegColorHex, getPegColorLabel } from "@/constants";
 import {
-  CLUBS,
-  getClubPegColors,
-  getPegColorHex,
-  getPegColorLabel,
-} from "@/constants";
-import {
-  getParticipantDisplayName,
-  getParticipantUserId,
-  getUserLabel,
+  getRegisteredParticipantDisplayName,
   MAX_GUEST_NAME_LENGTH,
   normalizeParticipantName,
 } from "@/helpers/participantDisplay";
-import { IUser } from "@/models";
+import type { IUser } from "@/models";
 import { Button } from "@radix-ui/themes";
 import { Plus, Search, Trash2 } from "lucide-react";
-import { FormEvent } from "react";
+import { type FormEvent, useState } from "react";
 import { SetupSelect } from "./SetupSelect";
 
 export type SetupArcher = Pick<IUser, "id" | "name" | "email" | "userNumber">;
 
-export type SetupParticipant = {
+type ParticipantDetails = {
   id: string;
-  userId?: string;
-  guestName?: string | null;
-  name?: string | null;
-  email?: string | null;
-  isGuest?: boolean;
+  name: string;
+  isGuest: boolean;
+};
+
+export type SetupParticipant = ParticipantDetails & {
   pegColor: string;
 };
 
 type ParticipantsCardProps = {
-  archerQuery: string;
-  currentUser: IUser;
+  currentUserId: string;
   disabled?: boolean;
-  onAddGuest: (guestName: string) => void;
-  onAddParticipant: (participantId: string) => void;
+  onAddParticipant: (participant: ParticipantDetails) => void;
   onUpdateParticipantPegColor: (
     participantId: string,
     pegColor: string,
   ) => void;
-  onArcherQueryChange: (query: string) => void;
   onRemoveParticipant: (participantId: string) => void;
   participants: SetupParticipant[];
   users: SetupArcher[];
   companions: SetupArcher[];
-  clubId: string;
+  pegColors: string[];
 };
 
 export function ParticipantsCard({
-  archerQuery,
-  currentUser,
+  currentUserId,
   disabled = false,
-  onAddGuest,
   onAddParticipant,
   onUpdateParticipantPegColor,
-  onArcherQueryChange,
   onRemoveParticipant,
   participants,
   users,
   companions,
-  clubId,
+  pegColors,
 }: ParticipantsCardProps) {
-  const currentUserId = currentUser.id;
-  const clubData = CLUBS[clubId];
-  const clubPegColors = getClubPegColors(clubData);
-  const selectedParticipants = participants;
+  const [archerQuery, setArcherQuery] = useState("");
+  const trimmedQuery = archerQuery.trim();
   const normalizedQuery = normalizeParticipantName(archerQuery);
-  const availableUsers = users.filter(
-    (user) =>
-      !selectedParticipants.some(
-        (participant) => (participant.userId ?? participant.id) === user.id,
-      ),
-  );
-  const availableCompanions = companions.filter((companion) =>
-    availableUsers.some((user) => user.id === companion.id),
-  );
+  const selectedIds = new Set(participants.map((participant) => participant.id));
+  const availableUsers = users.filter((user) => !selectedIds.has(user.id));
+  const availableCompanions = companions.flatMap((companion) => {
+    const user = availableUsers.find((user) => user.id === companion.id);
+    return user ? [{ companion, user }] : [];
+  });
+  const searchableUsers = normalizedQuery
+    ? availableUsers.map((user) => {
+        const name = getRegisteredParticipantDisplayName(user, false);
+        return { user, name, normalizedName: normalizeParticipantName(name) };
+      })
+    : [];
   const numberQuery = normalizedQuery.match(/^#?(\d+)$/)?.[1];
-  const partialMatches =
-    normalizedQuery.length === 0
-      ? []
-      : availableUsers
-          .filter(
-            (user) =>
-              normalizeParticipantName(
-                getParticipantDisplayName(
-                  user,
-                  currentUserId === getParticipantUserId(user),
-                ),
-              ).includes(normalizedQuery) ||
-              (numberQuery &&
-                user.userNumber?.toString().padStart(3, "0").includes(numberQuery)),
-          )
-          .slice(0, 4);
   const numberMatch = numberQuery
     ? users.find((user) => user.userNumber === Number(numberQuery))
     : undefined;
-  const nameMatch = availableUsers.find(
-    (user) =>
-      normalizeParticipantName(
-        getParticipantDisplayName(
-          user,
-          currentUserId === getParticipantUserId(user),
-        ),
-      ) === normalizedQuery,
+  const availableNumberMatch = searchableUsers.find(
+    ({ user }) => user === numberMatch,
   );
-  const exactMatch =
-    numberMatch && availableUsers.includes(numberMatch) &&
-    (normalizedQuery.startsWith("#") || !nameMatch)
-      ? numberMatch
-      : nameMatch;
-  const matchingUsers = exactMatch
-    ? [exactMatch, ...partialMatches.filter((user) => user.id !== exactMatch.id)].slice(0, 4)
-    : partialMatches;
+  const nameMatch = searchableUsers.find(
+    ({ normalizedName }) => normalizedName === normalizedQuery,
+  );
+  const exactMatch = normalizedQuery.startsWith("#")
+    ? availableNumberMatch ?? nameMatch
+    : nameMatch ?? availableNumberMatch;
+  const matchingUsers = searchableUsers
+    .filter(({ user, normalizedName }) =>
+      user.id !== exactMatch?.user.id &&
+      (normalizedName.includes(normalizedQuery) ||
+        (numberQuery &&
+          user.userNumber?.toString().padStart(3, "0").includes(numberQuery))),
+    )
+    .slice(0, exactMatch ? 3 : 4);
+  if (exactMatch) matchingUsers.unshift(exactMatch);
+
   const guestNameTooLong =
-    !exactMatch && archerQuery.trim().length > MAX_GUEST_NAME_LENGTH;
+    !exactMatch && trimmedQuery.length > MAX_GUEST_NAME_LENGTH;
   const canAddGuest =
-    archerQuery.trim().length > 0 &&
-    archerQuery.trim().length <= MAX_GUEST_NAME_LENGTH &&
+    trimmedQuery.length > 0 &&
+    !guestNameTooLong &&
     !exactMatch &&
     !numberMatch &&
-    !selectedParticipants.some(
-      (participant) =>
-        normalizeParticipantName(
-          getParticipantDisplayName(
-            participant,
-            currentUserId === getParticipantUserId(participant),
-          ),
-        ) === normalizedQuery,
+    !participants.some(
+      ({ name }) => normalizeParticipantName(name) === normalizedQuery,
     );
   const hasSuggestions = matchingUsers.length > 0 || canAddGuest;
 
-  const addRegisteredParticipant = (participantId: string) => {
-    onAddParticipant(participantId);
-    onArcherQueryChange("");
+  const addParticipant = (participant: ParticipantDetails) => {
+    onAddParticipant(participant);
+    setArcherQuery("");
+  };
+
+  const addRegisteredParticipant = (user: SetupArcher) => {
+    addParticipant({
+      id: user.id,
+      name: getRegisteredParticipantDisplayName(user, false),
+      isGuest: false,
+    });
   };
 
   const addGuestParticipant = () => {
-    if (!canAddGuest) {
-      return;
-    }
-
-    onAddGuest(archerQuery);
-    onArcherQueryChange("");
+    addParticipant({
+      id: `guest:${normalizedQuery}`,
+      name: trimmedQuery,
+      isGuest: true,
+    });
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (disabled) return;
 
     if (exactMatch) {
-      addRegisteredParticipant(exactMatch.id);
-      return;
+      addRegisteredParticipant(exactMatch.user);
+    } else if (canAddGuest) {
+      addGuestParticipant();
     }
-
-    addGuestParticipant();
   };
 
   return (
@@ -167,7 +142,7 @@ export function ParticipantsCard({
           Archers
         </h2>
         <span className="text-sm tabular-nums text-muted-foreground">
-          ({selectedParticipants.length})
+          ({participants.length})
         </span>
       </div>
 
@@ -185,7 +160,7 @@ export function ParticipantsCard({
               id="archer-search"
               className="min-h-12 w-full rounded-md border border-input bg-card py-2 pl-9 pr-3 text-base placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
               disabled={disabled}
-              onChange={(event) => onArcherQueryChange(event.target.value)}
+              onChange={(event) => setArcherQuery(event.target.value)}
               placeholder="Archer name"
               autoComplete="off"
               aria-invalid={guestNameTooLong}
@@ -217,21 +192,18 @@ export function ParticipantsCard({
           </p>
         )}
 
-        {archerQuery.trim() && hasSuggestions && (
+        {trimmedQuery && hasSuggestions && (
           <div className="divide-y divide-border rounded-md border border-input bg-card">
-            {matchingUsers.map((user) => (
+            {matchingUsers.map(({ user, name }) => (
               <button
                 key={user.id}
                 type="button"
                 disabled={disabled}
                 className="flex min-h-12 w-full items-center justify-between gap-3 rounded-sm px-3 py-3 text-left hover:bg-background focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
-                onClick={() => addRegisteredParticipant(user.id)}
+                onClick={() => addRegisteredParticipant(user)}
               >
                 <span className="min-w-0 wrap-anywhere font-medium">
-                  {getUserLabel(
-                    user,
-                    currentUserId === getParticipantUserId(user),
-                  )}
+                  {name}
                 </span>
                 <span className="shrink-0 text-sm text-muted-foreground">
                   #{String(user.userNumber).padStart(3, "0")}
@@ -245,7 +217,7 @@ export function ParticipantsCard({
                 className="min-h-12 w-full rounded-sm px-3 py-3 text-left wrap-anywhere hover:bg-background focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={addGuestParticipant}
               >
-                Add guest &quot;{archerQuery.trim()}&quot;
+                Add guest &quot;{trimmedQuery}&quot;
               </button>
             )}
           </div>
@@ -258,8 +230,8 @@ export function ParticipantsCard({
           aria-label="Frequent companions"
           className="mt-2 flex gap-2 overflow-x-auto overscroll-x-contain [scrollbar-width:thin]"
         >
-          {availableCompanions.map((companion) => {
-            const name = getParticipantDisplayName(companion, false);
+          {availableCompanions.map(({ companion, user }) => {
+            const name = getRegisteredParticipantDisplayName(companion, false);
             const firstName = companion.name?.trim().split(/\s+/)[0] || name;
 
             return (
@@ -269,7 +241,7 @@ export function ParticipantsCard({
                 aria-label={`Add ${name}`}
                 title={name}
                 disabled={disabled}
-                onClick={() => addRegisteredParticipant(companion.id)}
+                onClick={() => addRegisteredParticipant(user)}
                 className="group flex min-h-11 shrink-0 cursor-pointer items-center rounded-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <span
@@ -298,8 +270,8 @@ export function ParticipantsCard({
       <ul className="divide-y divide-border">
         {participants.map((participant) => {
           const isCurrentUser =
-            !participant.isGuest && participant.userId === currentUserId;
-          const name = getParticipantDisplayName(participant, isCurrentUser);
+            !participant.isGuest && participant.id === currentUserId;
+          const { name } = participant;
 
           return (
             <li
@@ -341,7 +313,7 @@ export function ParticipantsCard({
                   onValueChange={(pegColor) =>
                     onUpdateParticipantPegColor(participant.id, pegColor)
                   }
-                  options={clubPegColors.map((pegColor) => ({
+                  options={pegColors.map((pegColor) => ({
                     value: pegColor,
                     label: `${getPegColorLabel(pegColor)} peg`,
                     color: getPegColorHex(pegColor),

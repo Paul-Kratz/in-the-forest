@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { type IShootChartData } from "@/models";
-import { ShootsLineChart } from "./ShootsLineChart";
+import ShootsLineChart from "./ShootsLineChart";
 import { Theme } from "@radix-ui/themes";
 
 beforeAll(() => {
@@ -26,7 +26,8 @@ jest.mock("@/constants", () => ({
 jest.mock("recharts", () => ({
   CartesianGrid: () => null,
   Dot: () => null,
-  Line: () => null,
+  Line: ({ connectNulls }: { connectNulls?: boolean }) =>
+    <span data-connect-nulls={connectNulls} />,
   LineChart: ({
     data,
     children,
@@ -34,7 +35,7 @@ jest.mock("recharts", () => ({
     data: unknown[];
     children: React.ReactNode;
   }) => (
-    <div data-testid="line-chart" data-points={data.length}>
+    <div data-testid="line-chart" data-points={data.length} data-rows={JSON.stringify(data)}>
       {children}
     </div>
   ),
@@ -87,10 +88,46 @@ const chartData: IShootChartData[] = [
 ];
 
 describe("ShootsLineChart", () => {
+  it("counts a miss, skips missing scores and finds stations by number in stored order", () => {
+    const data = [
+      chartData[0],
+      { ...chartData[1], participant: { ...chartData[1].participant, scores: [], totalScore: 0 } },
+      {
+        ...chartData[1],
+        id: "shoot-3",
+        createdAt: "2026-01-03T00:00:00.000Z",
+        participant: {
+          ...chartData[1].participant,
+          totalScore: 8,
+          scores: [
+            { id: "a", roundNumber: 2, score: 8 },
+            { id: "b", roundNumber: 1, score: 0 },
+          ],
+        },
+      },
+    ];
+    render(<Theme><ShootsLineChart data={data} /></Theme>);
+    const [total, station] = screen.getAllByTestId("line-chart");
+    expect(JSON.parse(total.dataset.rows!)).toMatchObject([{ score: 50 }, { score: 0 }, { score: 8 }]);
+    expect(JSON.parse(station.dataset.rows!)).toMatchObject([
+      { score: 20, pegColor: "yellow" }, { score: null }, { score: 0, pegColor: "blue" },
+    ]);
+    expect(station.querySelector('[data-connect-nulls="true"]')).toBeInTheDocument();
+    expect(screen.getByText("+8 from previous")).toBeInTheDocument();
+    const [overallAverage, stationAverage] = screen.getAllByText("Average");
+    expect(overallAverage.parentElement).toHaveTextContent("Average19");
+    expect(stationAverage.parentElement).toHaveTextContent("Average10");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show station 4 trend" }));
+    expect(stationAverage.parentElement).toHaveTextContent("Average-");
+    expect(screen.getAllByText("Best")[1].parentElement).toHaveTextContent("Best-");
+  });
+
   it("filters score and station charts by selected club", () => {
     render(<Theme><ShootsLineChart data={chartData} /></Theme>);
 
     expect(screen.getByRole("combobox", { name: "Clubs" })).toHaveTextContent("All clubs");
+    expect(screen.getByText("-32 from previous")).toBeInTheDocument();
     expect(screen.getAllByTestId("line-chart")).toEqual([
       expect.objectContaining({ dataset: expect.objectContaining({ points: "2" }) }),
       expect.objectContaining({ dataset: expect.objectContaining({ points: "2" }) }),
@@ -102,6 +139,7 @@ describe("ShootsLineChart", () => {
     expect(
       screen.getByRole("combobox", { name: "Clubs" }),
     ).toHaveTextContent("Carrowmore Archery");
+    expect(screen.getByText("First result")).toBeInTheDocument();
     expect(screen.getAllByTestId("line-chart")).toEqual([
       expect.objectContaining({ dataset: expect.objectContaining({ points: "1" }) }),
       expect.objectContaining({ dataset: expect.objectContaining({ points: "1" }) }),
@@ -114,15 +152,20 @@ describe("ShootsLineChart", () => {
     expect(
       screen.getByRole("button", { name: "Show station 18 trend" }),
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show station 18 trend" }));
 
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Clubs" }), { key: "ArrowDown" });
     fireEvent.click(screen.getByRole("option", { name: "Test Club" }));
 
     expect(
       screen.getByRole("button", { name: "Show station 6 trend" }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("aria-pressed", "true");
     expect(
       screen.queryByRole("button", { name: "Show station 7 trend" }),
     ).not.toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Clubs" }), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "All clubs" }));
+    expect(screen.getByRole("button", { name: "Show station 18 trend" })).toHaveAttribute("aria-pressed", "true");
   });
 });

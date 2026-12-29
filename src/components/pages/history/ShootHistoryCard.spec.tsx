@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Theme } from "@radix-ui/themes";
-import { Shoot } from "@/models";
 import { createTestShootData } from "@/testFixtures/shoot";
 import { ShootHistoryCard } from "./ShootHistoryCard";
 
@@ -13,7 +12,7 @@ beforeAll(() => {
 beforeEach(() => jest.clearAllMocks());
 
 it("shows club, score and archer count without progress or relationship clutter", () => {
-  render(<Theme><ShootHistoryCard {...props} shoot={Shoot.from(createTestShootData(), "user-1")} showUserScore /></Theme>);
+  render(<Theme><ShootHistoryCard {...props} shoot={createTestShootData()} currentUserId="user-1" /></Theme>);
   expect(screen.getByText("Carrowmore Archery")).toBeInTheDocument();
   expect(screen.getByText("Your score")).toBeInTheDocument();
   expect(screen.getByText("20")).toBeInTheDocument();
@@ -24,7 +23,7 @@ it("shows club, score and archer count without progress or relationship clutter"
 });
 
 it("opens the summary without a neighboring delete action", () => {
-  render(<Theme><ShootHistoryCard {...props} shoot={Shoot.from(createTestShootData(), "user-1")} /></Theme>);
+  render(<Theme><ShootHistoryCard {...props} shoot={createTestShootData()} currentUserId="user-1" /></Theme>);
   fireEvent.click(screen.getByRole("button", { name: /^Open shoot/ }));
   expect(onOpenSummary).toHaveBeenCalledWith("shoot-1");
   expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
@@ -32,7 +31,7 @@ it("opens the summary without a neighboring delete action", () => {
 });
 
 it("retains notes and top scores for other participants", () => {
-  render(<Theme><ShootHistoryCard {...props} shoot={Shoot.from(createTestShootData({ notes: "Windy at the last station", completed: true }), "user-2")} /></Theme>);
+  render(<Theme><ShootHistoryCard {...props} shoot={createTestShootData({ notes: "Windy at the last station", completed: true })} currentUserId="user-2" /></Theme>);
   expect(screen.queryByRole("button", { name: /^Delete shoot/ })).not.toBeInTheDocument();
   expect(screen.getByText("Top score")).toBeInTheDocument();
   expect(screen.getByText("Windy at the last station")).toBeInTheDocument();

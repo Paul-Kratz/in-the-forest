@@ -3,7 +3,7 @@ import { Theme } from "@radix-ui/themes";
 import { StationNavigationCard } from "./StationNavigationCard";
 
 const onStationChange = jest.fn();
-const props = { canGoNext: true, canGoPrevious: false, currentStation: 1, onStationChange, participantCount: 3, stationCompletionCounts: [3, 1, 0], totalStations: 3 };
+const props = { currentStation: 1, onStationChange, participantCount: 3, stationCompletionCounts: [3, 1, 0], totalStations: 3 };
 
 beforeAll(() => {
   HTMLElement.prototype.scrollIntoView = jest.fn();
@@ -27,7 +27,7 @@ it("offers completion counts and jumps to the chosen station", () => {
 });
 
 it("prevents moving past the last station and locks navigation during saving", () => {
-  const { rerender } = render(<Theme><StationNavigationCard {...props} currentStation={3} canGoNext={false} canGoPrevious /></Theme>);
+  const { rerender } = render(<Theme><StationNavigationCard {...props} currentStation={3} /></Theme>);
   expect(screen.getByRole("button", { name: "Next station" })).toBeDisabled();
   rerender(<Theme><StationNavigationCard {...props} disabled /></Theme>);
   expect(screen.getByRole("button", { name: "Next station" })).toBeDisabled();

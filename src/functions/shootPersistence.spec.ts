@@ -5,14 +5,16 @@ jest.mock("@/lib/db", () => jest.requireActual("@/db/testDb"));
 import { CLUBS, getClubPegColors } from "@/constants";
 import { participants, scores, shoots, users } from "@/db/schema";
 import { closeDb, db, resetDb } from "@/db/testDb";
+import { formatResponse } from "@/helpers/formatResponse";
+import type { IShootDenormalized } from "@/models";
 import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { createNewShoot } from "./createNewShoot";
 import { deleteShoot } from "./deleteShoot";
-import { getCreatedShoots } from "./getCreatedShoots";
 import { getParticipatedShoots } from "./getParticipatedShoots";
-import { getResumableShootId, getShoot, getShootWithAccess } from "./getShoot";
+import { getResumableShootId, getShootWithAccess } from "./getShoot";
 import { getShootChartData } from "./getShootChartData";
+import { readShoots } from "./shootData";
 import { updateRound } from "./updateRound";
 import { updateShoot } from "./updateShoot";
 
@@ -25,6 +27,11 @@ const [defaultPeg, alternatePeg] = getClubPegColors(CLUBS[clubId]);
 
 const create = (input: Partial<Parameters<typeof createNewShoot>[0]> = {}) =>
   createNewShoot({ userId: creatorId, clubId, ...input });
+
+async function readStoredShoot({ shootId }: { shootId: string }) {
+  const [shoot] = await readShoots(eq(shoots.id, shootId.toLowerCase()));
+  return shoot ? formatResponse<IShootDenormalized>(shoot) : null;
+}
 
 const scoreMutation = (expectedVersion: number, createdAt = Date.now()) => ({
   mutationId: randomUUID(), expectedVersion, createdAt,
@@ -82,7 +89,7 @@ describe("createNewShoot", () => {
           scoredAt: null,
         })),
       );
-      expect(await getShoot({ shootId: shoot.id })).toMatchObject({
+      expect(await readStoredShoot({ shootId: shoot.id })).toMatchObject({
         id: shoot.id,
         participants: [{
           ...participant,
@@ -141,29 +148,54 @@ describe("shoot reads", () => {
     expect(await getResumableShootId(id, creatorId)).toBeUndefined();
   });
 
-  it("reports existence and access, exposing only registered display names", async () => {
+  it("shows detailed scores to the creator and each archer's own scores to that archer", async () => {
     const shoot = await create({
       participants: [{ userId: archerId }, { guestName: "Guest" }],
     });
-
-    expect(await getShootWithAccess({ shootId: missingId, userId: creatorId })).toEqual({
-      exists: false,
-      isCreator: false,
-      isParticipant: false,
-      shoot: null,
+    const [archer, creator] = shoot.participants;
+    const createdAt = Date.parse("2024-02-01T10:00:00.123Z");
+    await updateRound({
+      shootId: shoot.id, userId: creatorId, participantId: archer.id,
+      roundNumber: 1, score: 20, ...scoreMutation(0, createdAt),
     });
-    expect(await getShoot({ shootId: missingId })).toBeNull();
+    await updateRound({
+      shootId: shoot.id, userId: creatorId, participantId: creator.id,
+      roundNumber: 1, score: 8, ...scoreMutation(1, createdAt),
+    });
 
-    const access = (userId: string) => getShootWithAccess({ shootId: shoot.id, userId });
-    expect(await access(creatorId)).toMatchObject({ exists: true, isCreator: true, isParticipant: true });
-    expect(await access(outsiderId)).toMatchObject({ exists: true, isCreator: false, isParticipant: false });
-    const archerAccess = await access(archerId);
-    expect(archerAccess).toMatchObject({ exists: true, isCreator: false, isParticipant: true });
-    expect(archerAccess.shoot?.participants.map(({ user }) => user)).toEqual([
-      { id: archerId, name: "Archer" },
-      { id: creatorId, name: "Creator" },
-      null,
+    const access = (userId: string) => getShootWithAccess({ shootId: shoot.id.toUpperCase(), userId });
+    expect(await getShootWithAccess({ shootId: missingId, userId: creatorId })).toBe("not-found");
+    expect(await access(outsiderId)).toBe("forbidden");
+    expect(await access(creatorId)).toEqual(await readStoredShoot({ shootId: shoot.id }));
+
+    const archerView = await access(archerId);
+    expect(archerView).toMatchObject({
+      createdBy: creatorId,
+      participants: [
+        {
+          totalScore: 20,
+          scores: expect.arrayContaining([expect.objectContaining({
+            roundNumber: 1, score: 20, scoredAt: "2024-02-01T10:00:00.123Z",
+          })]),
+        },
+        { totalScore: 8, scoredCount: 1, scores: [], scoreDetailsVisible: false },
+        { guestName: "Guest", scores: [], scoreDetailsVisible: false },
+      ],
+    });
+    if (typeof archerView === "string") throw new Error(archerView);
+    expect(archerView.participants.map(({ user }) => user)).toEqual([
+      { id: archerId, name: "Archer" }, { id: creatorId, name: "Creator" }, null,
     ]);
+  });
+
+  it("lets the creator read a shoot when they are absent from its participants", async () => {
+    const { id, participants: [archer, creator] } = await create({ participants: [{ userId: archerId }] });
+    await db.delete(participants).where(eq(participants.id, creator.id));
+
+    expect(await getShootWithAccess({ shootId: id, userId: creatorId })).toMatchObject({
+      createdBy: creatorId,
+      participants: [{ id: archer.id, scores: archer.scores }],
+    });
   });
 
   it("orders history newest first and only includes other archers' totals in shared history", async () => {
@@ -189,10 +221,10 @@ describe("shoot reads", () => {
       ...scoreMutation(1),
     });
 
-    const created = await getCreatedShoots(creatorId);
-    expect(created.map(({ id }) => id)).toEqual([solo.id, older.id]);
-    expect(created[1].participants[1].scores[1].score).toBe(8);
-    expect(created[1]).not.toHaveProperty("lastMutationId");
+    const creatorHistory = await getParticipatedShoots(creatorId);
+    expect(creatorHistory.map(({ id }) => id)).toEqual([solo.id, newer.id, older.id]);
+    expect(creatorHistory[2].participants[1].scores[1].score).toBe(8);
+    expect(creatorHistory[2]).not.toHaveProperty("lastMutationId");
 
     const participated = await getParticipatedShoots(archerId);
     expect(participated.map(({ id }) => id)).toEqual([newer.id, older.id]);
@@ -232,7 +264,7 @@ describe("shoot reads", () => {
     await db.delete(scores).where(eq(scores.id, first.scores[0].id!));
     await db.update(scores).set({ position: 0 }).where(eq(scores.id, last.id!));
 
-    const fetched = await getShoot({ shootId: shoot.id.toUpperCase() });
+    const fetched = await readStoredShoot({ shootId: shoot.id.toUpperCase() });
     expect(fetched?.participants.map(({ id }) => id)).toEqual(shoot.participants.map(({ id }) => id));
     expect(fetched?.participants[0].scores[0].id).toBe(last.id);
     expect(fetched?.totalScoreSlots).toBe(shoot.totalScoreSlots);
@@ -247,7 +279,7 @@ describe("shoot writes", () => {
 
     expect(await updateShoot({ ...target, userId: outsiderId, completed: true, expectedVersion: 0 })).toBe("not-found");
     expect(await updateShoot({ ...target, notes: "Great session", completed: true, expectedVersion: 0 })).toBe("updated");
-    const completed = await getShoot(target);
+    const completed = await readStoredShoot(target);
     expect(completed).toMatchObject({
       notes: "Great session",
       completed: true,
@@ -256,9 +288,9 @@ describe("shoot writes", () => {
     });
     expect(await updateShoot({ ...target, notes: "Stale", expectedVersion: 0 })).toBe("conflict");
     await updateShoot({ ...target, notes: "", expectedVersion: 1 });
-    expect(await getShoot(target)).toMatchObject({ notes: "", completedAt: completed?.completedAt, __v: 2 });
+    expect(await readStoredShoot(target)).toMatchObject({ notes: "", completedAt: completed?.completedAt, __v: 2 });
     await updateShoot({ ...target, completed: false, expectedVersion: 2 });
-    expect(await getShoot(target)).toMatchObject({ notes: "", completed: false, completedAt: null, __v: 3 });
+    expect(await readStoredShoot(target)).toMatchObject({ notes: "", completed: false, completedAt: null, __v: 3 });
   });
 
   it("derives totals, counts, and the earliest score timestamp after edits and clears", async () => {
@@ -273,7 +305,7 @@ describe("shoot writes", () => {
     const secondMutation = scoreMutation(1);
     expect(await updateRound({ ...round, score: 0, ...firstMutation })).toEqual({ mutationId: firstMutation.mutationId, version: 1 });
     expect(await updateRound({ ...round, roundNumber: 1, score: 7.5, ...secondMutation })).toEqual({ mutationId: secondMutation.mutationId, version: 2 });
-    expect(await getShoot(target)).toMatchObject({
+    expect(await readStoredShoot(target)).toMatchObject({
       firstScoredAt: earlier.toISOString(),
       scoredCount: 3,
       participants: [
@@ -284,12 +316,12 @@ describe("shoot writes", () => {
 
     await updateRound({ ...round, participantId: guest.id, roundNumber: 1, score: null, ...scoreMutation(2) });
     await updateRound({ ...round, roundNumber: 1, score: null, ...scoreMutation(3) });
-    const cleared = await getShoot(target);
+    const cleared = await readStoredShoot(target);
     expect(cleared?.firstScoredAt).toBe(cleared?.participants[0].scores[1].scoredAt);
     expect(cleared?.scoredCount).toBe(1);
     expect(cleared?.participants[1].scores[0]).toMatchObject({ score: null, scoredAt: null });
     await updateRound({ ...round, score: null, ...scoreMutation(4) });
-    expect(await getShoot(target)).toMatchObject({ firstScoredAt: null, scoredCount: 0 });
+    expect(await readStoredShoot(target)).toMatchObject({ firstScoredAt: null, scoredCount: 0 });
   });
 
   it("returns the original score receipt when the response was lost", async () => {
@@ -304,7 +336,7 @@ describe("shoot writes", () => {
     };
 
     await updateRound(request);
-    const beforeRetry = await getShoot(request);
+    const beforeRetry = await readStoredShoot(request);
     expect(beforeRetry).toMatchObject({
       firstScoredAt: "2024-02-01T10:00:00.123Z",
       __v: 1,
@@ -317,7 +349,7 @@ describe("shoot writes", () => {
     expect(beforeRetry).not.toHaveProperty("lastMutationId");
     await expect(updateRound(request)).resolves.toEqual({ mutationId: request.mutationId, version: 1 });
     await expect(updateRound({ ...request, expectedVersion: 1 })).resolves.toBe("conflict");
-    expect(await getShoot(request)).toEqual(beforeRetry);
+    expect(await readStoredShoot(request)).toEqual(beforeRetry);
     expect(await db.select({ mutationId: shoots.lastMutationId }).from(shoots)).toEqual([
       { mutationId: request.mutationId },
     ]);
@@ -332,8 +364,8 @@ describe("shoot writes", () => {
     expect(results.filter((result) => result === "conflict")).toHaveLength(1);
     const winner = requests[results.findIndex((result) => result !== "conflict")];
     expect(results).toContainEqual({ mutationId: winner.mutationId, version: 1 });
-    expect(await getShoot(target)).toMatchObject({ __v: 1, scoredCount: 1 });
-    expect((await getShoot(target))?.participants[0].scores[0].score).toBe(winner.score);
+    expect(await readStoredShoot(target)).toMatchObject({ __v: 1, scoredCount: 1 });
+    expect((await readStoredShoot(target))?.participants[0].scores[0].score).toBe(winner.score);
   });
 
   it("invalidates a pending score retry after finishing and reopening", async () => {
@@ -357,7 +389,7 @@ describe("shoot writes", () => {
 
     await updateShoot({ ...target, completed: false, expectedVersion: 2 });
     await expect(updateRound(request)).resolves.toBe("conflict");
-    expect(await getShoot(target)).toMatchObject({ __v: 3, completed: false, scoredCount: 1 });
+    expect(await readStoredShoot(target)).toMatchObject({ __v: 3, completed: false, scoredCount: 1 });
   });
 
   it("rejects out-of-scope scores without modifying any shoot", async () => {
@@ -384,8 +416,8 @@ describe("shoot writes", () => {
       expect(await updateRound({ ...target, ...changes })).toBeNull();
     }
 
-    expect(await getShoot(target)).toMatchObject({ scoredCount: 0, updatedAt: shoot.updatedAt });
-    expect(await getShoot({ shootId: otherShoot.id })).toMatchObject({ scoredCount: 0 });
+    expect(await readStoredShoot(target)).toMatchObject({ scoredCount: 0, updatedAt: shoot.updatedAt });
+    expect(await readStoredShoot({ shootId: otherShoot.id })).toMatchObject({ scoredCount: 0 });
   });
 
   it("deletes only the creator's shoot and cascades to its participants and scores", async () => {
@@ -396,7 +428,7 @@ describe("shoot writes", () => {
     expect(await deleteShoot({ ...target, expectedVersion: 1 })).toBe("conflict");
     expect(await deleteShoot(target)).toBe("deleted");
     expect(await deleteShoot(target)).toBe("not-found");
-    expect(await getShoot(target)).toBeNull();
+    expect(await readStoredShoot(target)).toBeNull();
     expect(await db.select().from(participants)).toEqual([]);
     expect(await db.select().from(scores)).toEqual([]);
   });
@@ -417,6 +449,6 @@ describe("shoot writes", () => {
       ...scoreMutation(0),
     })).toBeNull();
     expect(await deleteShoot(target)).toBe("not-found");
-    expect(await getShoot(target)).toMatchObject({ createdBy: creatorId, scoredCount: 0 });
+    expect(await readStoredShoot(target)).toMatchObject({ createdBy: creatorId, scoredCount: 0 });
   });
 });

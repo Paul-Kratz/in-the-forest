@@ -1,15 +1,9 @@
 "use client";
 
 import { ACTIVE_SHOOT_COOKIE, CLUBS, getClubPegColors } from "@/constants";
-import { formatResponse } from "@/helpers/formatResponse";
-import {
-  getParticipantDisplayName,
-  getParticipantUserId,
-  MAX_GUEST_NAME_LENGTH,
-  normalizeParticipantName,
-} from "@/helpers/participantDisplay";
-import { IShootDenormalized, IUser, ShootParticipantInput } from "@/models";
-import { Button, Theme } from "@radix-ui/themes";
+import { getRegisteredParticipantDisplayName } from "@/helpers/participantDisplay";
+import type { IUser, ShootParticipantInput } from "@/models";
+import { Button } from "@radix-ui/themes";
 import { ArrowRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -18,9 +12,12 @@ import { useSession } from "next-auth/react";
 import Cookies from "js-cookie";
 import { AddUsernameDialog } from "@/components/pages/setup/AddUsernameDialog";
 import { ForestLoader } from "@/components/shared/ForestLoader";
-import { ParticipantsCard, SetupArcher, SetupParticipant } from "./setup/ParticipantsCard";
+import {
+  ParticipantsCard,
+  type SetupArcher,
+  type SetupParticipant,
+} from "./setup/ParticipantsCard";
 import { ClubSelectorCard } from "./setup/ClubSelectorCard";
-import { scorebookTheme } from "../shared/scorebookTheme";
 import { oswald } from "@/fonts/oswald";
 import { ScorebookHeader } from "../shared/ScorebookHeader";
 import { localDb } from "@/db/localDb";
@@ -33,20 +30,8 @@ type SetupPageProps = {
   activeShootId?: string;
   users: SetupArcher[];
   companions?: SetupArcher[];
-  currentUser: IUser;
+  currentUser: Pick<IUser, "id" | "name" | "email">;
 };
-
-const createRegisteredSetupParticipant = (
-  user: SetupArcher,
-  pegColor: string,
-): SetupParticipant => ({
-  id: user.id,
-  userId: user.id,
-  name: user.name ?? null,
-  email: user.email ?? null,
-  isGuest: false,
-  pegColor,
-});
 
 export function SetupPage({
   activeShootId,
@@ -55,13 +40,17 @@ export function SetupPage({
   currentUser,
 }: SetupPageProps) {
   const [selectedClub, setSelectedClub] = useState("carrowmore");
-  const [participants, setParticipants] = useState<SetupParticipant[]>(() => [
-    createRegisteredSetupParticipant(
-      currentUser,
-      getClubPegColors(CLUBS.carrowmore)[0],
-    ),
-  ]);
-  const [archerQuery, setArcherQuery] = useState("");
+  const [myPeg, setMyPeg] = useState(getClubPegColors(CLUBS.carrowmore)[0]);
+  const [others, setOthers] = useState<SetupParticipant[]>([]);
+  const participants = [
+    {
+      id: currentUser.id,
+      name: getRegisteredParticipantDisplayName(currentUser, true),
+      isGuest: false,
+      pegColor: myPeg,
+    },
+    ...others,
+  ];
   const [isCreatingShoot, setIsCreatingShoot] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const router = useRouter();
@@ -85,91 +74,28 @@ export function SetupPage({
   const resumeShootId = pendingShoot?.id ?? activeShootId;
 
   const canStartShoot = Boolean(currentUser?.id) && !isCreatingShoot && !hasPendingScores;
-  const defaultPegColor = getClubPegColors(CLUBS[selectedClub])[0];
+  const pegColors = getClubPegColors(CLUBS[selectedClub]);
 
   const handleClubChange = (clubId: string) => {
     const nextPegColors = getClubPegColors(CLUBS[clubId]);
-    const nextDefaultPegColor = nextPegColors[0];
+    const keepSupportedPeg = (color: string) =>
+      nextPegColors.includes(color) ? color : nextPegColors[0];
 
     setSelectedClub(clubId);
-    setParticipants((currentParticipants) =>
-      currentParticipants.map((participant) =>
-        nextPegColors.includes(participant.pegColor)
-          ? participant
-          : { ...participant, pegColor: nextDefaultPegColor },
-      ),
+    setMyPeg(keepSupportedPeg);
+    setOthers(archers =>
+      archers.map(archer => ({ ...archer, pegColor: keepSupportedPeg(archer.pegColor) })),
     );
-  };
-
-  const handleAddParticipant = (participantId: string) => {
-    const newParticipant = users.find((u) => u.id === participantId);
-    if (
-      newParticipant &&
-      newParticipant.id !== currentUser.id &&
-      !participants.find((p) => p.id === newParticipant.id)
-    ) {
-      setParticipants([
-        ...participants,
-        createRegisteredSetupParticipant(newParticipant, defaultPegColor),
-      ]);
-    }
   };
 
   const handleUpdateParticipantPegColor = (
     participantId: string,
     pegColor: string,
   ) => {
-    setParticipants((currentParticipants) =>
-      currentParticipants.map((participant) =>
-        participant.id === participantId
-          ? { ...participant, pegColor }
-          : participant,
-      ),
+    if (participantId === currentUser.id) return setMyPeg(pegColor);
+    setOthers(archers =>
+      archers.map(archer => archer.id === participantId ? { ...archer, pegColor } : archer),
     );
-  };
-
-  const handleAddGuest = (guestName: string) => {
-    const trimmedName = guestName.trim();
-    const normalizedGuestName = normalizeParticipantName(trimmedName);
-
-    if (!trimmedName || trimmedName.length > MAX_GUEST_NAME_LENGTH) {
-      return;
-    }
-
-    if (
-      [currentUser, ...participants].some(
-        (participant) =>
-          normalizeParticipantName(
-            getParticipantDisplayName(
-              participant,
-              getParticipantUserId(participant) === currentUser.id &&
-                !participant.isGuest,
-            ),
-          ) === normalizedGuestName,
-      )
-    ) {
-      return;
-    }
-
-    setParticipants([
-      ...participants,
-      {
-        id: `guest:${normalizedGuestName}`,
-        guestName: trimmedName,
-        name: trimmedName,
-        email: null,
-        isGuest: true,
-        pegColor: defaultPegColor,
-      },
-    ]);
-  };
-
-  const handleRemoveParticipant = (id: string) => {
-    const updatedParticipants = participants.filter(
-      (participant) =>
-        participant.id !== id || participant.id === currentUser.id,
-    );
-    setParticipants(updatedParticipants);
   };
 
   const createNewShoot = async () => {
@@ -187,16 +113,8 @@ export function SetupPage({
     setIsCreatingShoot(true);
     setCreateError(null);
     const shootParticipants: ShootParticipantInput[] = participants.map(
-      (participant) =>
-        participant.isGuest
-          ? {
-              guestName: participant.guestName ?? participant.name ?? "",
-              pegColor: participant.pegColor,
-            }
-          : {
-              userId: participant.userId ?? participant.id,
-              pegColor: participant.pegColor,
-            },
+      ({ id, isGuest, name, pegColor }) =>
+        isGuest ? { guestName: name, pegColor } : { userId: id, pegColor },
     );
     const body = {
       clubId: selectedClub,
@@ -213,13 +131,11 @@ export function SetupPage({
         throw new Error("Failed to create shoot");
       }
 
-      const newShoot = formatResponse<IShootDenormalized>(
-        await response.json(),
-      );
+      const { id }: { id: string } = await response.json();
 
-      Cookies.set(ACTIVE_SHOOT_COOKIE, newShoot.id);
+      Cookies.set(ACTIVE_SHOOT_COOKIE, id);
 
-      router.push(`/shoot/${newShoot.id}/1`);
+      router.push(`/shoot/${id}/1`);
     } catch {
       setCreateError(
         "The shoot couldn’t be started. Check your connection and try again.",
@@ -230,14 +146,7 @@ export function SetupPage({
   };
 
   return (
-    <Theme
-      accentColor="green"
-      grayColor="olive"
-      radius="small"
-      panelBackground="solid"
-      style={scorebookTheme}
-      className="flex min-h-(--app-viewport-height,100dvh) flex-col bg-background text-foreground"
-    >
+    <div className="flex min-h-(--app-viewport-height,100dvh) flex-col bg-background text-foreground">
       <ScorebookHeader />
       <main
         className={`mx-auto w-full max-w-2xl flex-1 px-5 pt-8 ${createError ? "pb-44" : "pb-28"} sm:flex-none sm:px-8 sm:pt-12 sm:pb-8 keyboard:pb-8`}
@@ -290,29 +199,28 @@ export function SetupPage({
           />
 
           <ParticipantsCard
-            archerQuery={archerQuery}
-            currentUser={currentUser}
+            currentUserId={currentUser.id}
             disabled={isCreatingShoot}
-            onAddGuest={handleAddGuest}
-            onAddParticipant={handleAddParticipant}
+            onAddParticipant={(participant) =>
+              setOthers(archers => [
+                ...archers,
+                { ...participant, pegColor: pegColors[0] },
+              ])
+            }
             onUpdateParticipantPegColor={handleUpdateParticipantPegColor}
-            onArcherQueryChange={setArcherQuery}
-            onRemoveParticipant={handleRemoveParticipant}
+            onRemoveParticipant={id => setOthers(archers => archers.filter(a => a.id !== id))}
             participants={participants}
             users={users}
             companions={companions}
-            clubId={selectedClub}
+            pegColors={pegColors}
           />
         </div>
-        {currentUser && !currentUser.name && <AddUsernameDialog />}
+        {!currentUser.name && <AddUsernameDialog />}
       </main>
       <footer className="keyboard:hidden fixed inset-x-0 bottom-0 z-10 border-t border-border bg-background px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:static sm:border-0 sm:px-8 sm:pt-0 sm:pb-12">
         <div className="mx-auto max-w-2xl sm:px-8">
           {createError && (
-            <p
-              role="alert"
-            className="mb-3 text-sm leading-relaxed text-red-800"
-            >
+            <p role="alert" className="mb-3 text-sm leading-relaxed text-red-800">
               {createError}
             </p>
           )}
@@ -334,6 +242,6 @@ export function SetupPage({
           </Button>
         </div>
       </footer>
-    </Theme>
+    </div>
   );
 }

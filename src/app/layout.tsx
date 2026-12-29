@@ -3,9 +3,7 @@ import { OfflineSessionGuard } from "@/hooks/useScoringAccess";
 import { SessionProvider } from "next-auth/react";
 import "@radix-ui/themes/styles.css";
 import "./globals.css";
-import { Theme } from "@radix-ui/themes";
-
-import { QueryProvider } from "@/contexts/QueryContext";
+import { ScorebookProviders } from "@/contexts/ScorebookProviders";
 import { ShootProvider } from "@/contexts/ShootContext";
 
 import { KeyboardViewport } from "@/components/shared/KeyboardViewport";
@@ -47,16 +45,14 @@ export default function RootLayout({
     <html lang="en" className="overflow-y-auto">
       <body className="antialiased min-h-full">
         <KeyboardViewport />
-        <QueryProvider>
-          <Theme accentColor="green" grayColor="sage" radius="medium">
-            <ShootProvider>
-              <SessionProvider>
-                <OfflineSessionGuard />
-                {children}
-              </SessionProvider>
-            </ShootProvider>
-          </Theme>
-        </QueryProvider>
+        <ScorebookProviders>
+          <ShootProvider>
+            <SessionProvider>
+              <OfflineSessionGuard />
+              {children}
+            </SessionProvider>
+          </ShootProvider>
+        </ScorebookProviders>
       </body>
     </html>
   );

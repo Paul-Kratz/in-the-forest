@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Theme } from "@radix-ui/themes";
 import { ShootProvider, useShootContext } from "@/contexts/ShootContext";
-import { Shoot } from "@/models";
 import { createTestShootData } from "@/testFixtures/shoot";
 import { OptionsDropdown } from "./OptionsDropdown";
 
@@ -10,7 +9,7 @@ jest.mock("@/hooks/queries", () => ({ useUpdateShoot: () => ({ mutateAsync: mock
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 const Preference = () => <p>{useShootContext().showScores ? "Totals visible" : "Totals hidden"}</p>;
 const openMenu = (disableExit = false) => {
-  render(<Theme><ShootProvider><OptionsDropdown shoot={Shoot.from(createTestShootData(), "user-1")} disableExit={disableExit} /><Preference /></ShootProvider></Theme>);
+  render(<Theme><ShootProvider><OptionsDropdown shoot={createTestShootData()} disableExit={disableExit} /><Preference /></ShootProvider></Theme>);
   fireEvent.keyDown(screen.getByRole("button", { name: "Shoot options" }), { key: "Enter" });
 };
 beforeAll(() => {

@@ -2,7 +2,7 @@
 
 import { getPegColorHex, getPegColorLabel } from "@/constants";
 import { useShootContext } from "@/contexts/ShootContext";
-import { ShootParticipant } from "@/models";
+import { scoreAt, type ShootParticipant } from "@/models";
 
 type ParticipantSelectorProps = {
   currentStation: number;
@@ -31,7 +31,7 @@ export function ParticipantSelector({
     <section aria-label="Archers">
       <div className="grid grid-cols-2 gap-2 min-[380px]:grid-cols-3">
         {participants.map((participant) => {
-          const score = participant.getScoreForStation(currentStation);
+          const score = scoreAt(participant, currentStation);
           const selected = participant.id === selectedParticipant.id;
           return (
             <button
@@ -39,9 +39,9 @@ export function ParticipantSelector({
               key={participant.id}
               disabled={disabled}
               onClick={() => onSelect(participant.id)}
-              aria-label={`Select ${participant.getParticipantLabel()}`}
+              aria-label={`Select ${participant.label}`}
               aria-pressed={selected}
-              title={participant.getParticipantLabel()}
+              title={participant.label}
               className={`min-h-16 min-w-0 rounded-sm border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground disabled:opacity-50 ${
                 selected
                   ? "border-foreground bg-foreground text-white"

@@ -19,6 +19,7 @@ jest.mock("@/functions/deleteShoot", () => ({
   deleteShoot: mockDeleteShoot,
 }));
 
+import { ShootValidationError } from "@/helpers/shootParticipantInput";
 import { DELETE, PATCH, POST } from "./route";
 
 describe("/api/shoot", () => {
@@ -222,11 +223,8 @@ describe("/api/shoot", () => {
       expect(mockCreateNewShoot).not.toHaveBeenCalled();
     });
 
-    it("returns 400 for guest validation errors from creation", async () => {
+    it("rejects an empty guest name before creation", async () => {
       mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-      mockCreateNewShoot.mockRejectedValue(
-        new Error("Guest names cannot be empty"),
-      );
 
       const request = new Request("http://localhost:3000/api/shoot", {
         method: "POST",
@@ -242,6 +240,26 @@ describe("/api/shoot", () => {
       expect(await response.json()).toEqual({
         error: "Invalid participants or clubId",
       });
+      expect(mockCreateNewShoot).not.toHaveBeenCalled();
+    });
+
+    it("returns the guest validation message from shoot creation", async () => {
+      mockAuth.mockResolvedValue({ user: { id: "session-user" } });
+      mockCreateNewShoot.mockRejectedValueOnce(
+        new ShootValidationError("Guest names must be unique"),
+      );
+      const request = new Request("http://localhost:3000/api/shoot", {
+        method: "POST",
+        body: JSON.stringify({
+          participants: [validGuestParticipant, validGuestParticipant],
+          clubId: "carrowmore",
+        }),
+      });
+
+      const response = await POST(request as never);
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "Guest names must be unique" });
     });
   });
 

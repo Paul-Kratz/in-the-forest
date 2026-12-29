@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import { Button, TextField, Theme } from "@radix-ui/themes";
+import { Button, TextField } from "@radix-ui/themes";
 import { ArrowRight } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -9,7 +9,7 @@ import { useVerifyAccessCode } from "@/hooks/queries";
 import { oswald } from "@/fonts/oswald";
 import { ForestLoader } from "./ForestLoader";
 import { ScorebookHeader } from "./ScorebookHeader";
-import { scorebookStyles, scorebookTheme } from "./scorebookTheme";
+import { scorebookStyles } from "./scorebookTheme";
 
 export const GateCode = () => {
   const [code, setCode] = useState("");
@@ -41,14 +41,7 @@ export const GateCode = () => {
   };
 
   return (
-    <Theme
-      accentColor="green"
-      grayColor="olive"
-      radius="small"
-      panelBackground="solid"
-      style={scorebookTheme}
-      className="flex min-h-[var(--app-viewport-height,100dvh)] flex-col bg-background text-foreground"
-    >
+    <div className="flex min-h-[var(--app-viewport-height,100dvh)] flex-col bg-background text-foreground">
       <ScorebookHeader showMenu={false} />
       <main className="mx-auto flex w-full max-w-2xl flex-1 items-start justify-center px-5 pt-[max(2rem,8dvh)] pb-10 sm:px-8 keyboard:pt-4 keyboard:pb-4">
         <div className="w-full max-w-sm">
@@ -143,6 +136,6 @@ export const GateCode = () => {
           </form>
         </div>
       </main>
-    </Theme>
+    </div>
   );
 };

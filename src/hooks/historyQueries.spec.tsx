@@ -22,12 +22,11 @@ it("returns a recoverable error when no history data was loaded, then retries su
   try {
     const { result, unmount } = renderHook(() => useGetParticipatedShoots("user-1"), { wrapper });
     await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(result.current.participatedShoots).toEqual([]);
-    expect(result.current.trackedShoots).toEqual([]);
+    expect(result.current.data).toBeUndefined();
     await act(async () => { await result.current.refetch(); });
-    await waitFor(() => expect(result.current.participatedShoots).toHaveLength(1));
+    await waitFor(() => expect(result.current.data).toHaveLength(1));
     expect(result.current.isError).toBe(false);
-    expect(result.current.trackedShoots).toHaveLength(1);
+    expect(result.current.data?.[0].createdBy).toBe("user-1");
     unmount();
   } finally {
     global.fetch = originalFetch;
@@ -64,12 +63,12 @@ it.each([
       history: useGetParticipatedShoots("user-1"),
       deletion: useDeleteShoot(),
     }), { wrapper });
-    await waitFor(() => expect(result.current.history.trackedShoots).toHaveLength(1));
+    await waitFor(() => expect(result.current.history.data).toHaveLength(1));
     await act(async () => {
       if (success) await result.current.deletion.mutateAsync({ shootId: "shoot-1", expectedVersion: shoots[0].__v });
       else await expect(result.current.deletion.mutateAsync({ shootId: "shoot-1", expectedVersion: shoots[0].__v })).rejects.toThrow("Error deleting shoot");
     });
-    await waitFor(() => expect(result.current.history.trackedShoots).toHaveLength(success ? 0 : 1));
+    await waitFor(() => expect(result.current.history.data).toHaveLength(success ? 0 : 1));
     expect(fetchMock).toHaveBeenCalledTimes(success ? 3 : 2);
     expect(Cookies.get(ACTIVE_SHOOT_COOKIE)).toBe(success && activeId.toLowerCase() === "shoot-1" ? undefined : activeId);
     expect(queryClient.getQueryData(["shoot", "shoot-1"])).toEqual(success ? undefined : shoots[0]);

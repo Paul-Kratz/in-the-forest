@@ -7,8 +7,6 @@ const publicUserFields = {
   name: users.name,
 };
 
-export const listDirectoryUsers = () => db.select(publicUserFields).from(users);
-
 const frequentCompanions = async (userId: string) => {
   const myShoots = db
     .select({ shootId: participants.shootId })

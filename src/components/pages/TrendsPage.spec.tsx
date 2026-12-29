@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { renderPage } from "@/testFixtures/renderPage";
+import { fireEvent, screen } from "@testing-library/react";
 import { TrendsPage } from "./TrendsPage";
 import { IShootChartData } from "@/models";
 
@@ -15,13 +16,13 @@ beforeEach(() => {
 const chartData = [{ id: "shoot-1" }] as IShootChartData[];
 
 it("renders the trends chart when data exists", () => {
-  render(<TrendsPage chartData={chartData} />);
+  renderPage(<TrendsPage chartData={chartData} />);
   expect(screen.getByRole("heading", { name: "Trends" })).toBeInTheDocument();
   expect(screen.getByText("Trend chart")).toBeInTheDocument();
 });
 
 it("shows an empty state with a way back to setup when there is no data", () => {
-  render(<TrendsPage chartData={[]} />);
+  renderPage(<TrendsPage chartData={[]} />);
   expect(screen.getByText("No trends yet")).toBeInTheDocument();
   expect(screen.queryByText("Trend chart")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "New shoot" }));
@@ -29,7 +30,7 @@ it("shows an empty state with a way back to setup when there is no data", () => 
 });
 
 it("offers no back control; the header brand links home instead", () => {
-  render(<TrendsPage chartData={chartData} />);
+  renderPage(<TrendsPage chartData={chartData} />);
   expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: /In the Forest/ })).toHaveAttribute("href", "/");
 });

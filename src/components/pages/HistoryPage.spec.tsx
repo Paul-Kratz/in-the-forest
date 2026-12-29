@@ -1,11 +1,11 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { renderPage } from "@/testFixtures/renderPage";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { HistoryPage } from "./HistoryPage";
-import { Shoot } from "@/models";
+import type { IShootDenormalized } from "@/models";
 import { createTestShootData, testUser } from "@/testFixtures/shoot";
 
 const mockPush = jest.fn();
-let mockParticipated: Shoot[] = [];
-let mockTracked: Shoot[] = [];
+let mockShoots: IShootDenormalized[] = [];
 let mockLoading = false;
 let mockError = false;
 const mockRefetch = jest.fn();
@@ -13,24 +13,25 @@ const mockRefetch = jest.fn();
 jest.mock("@/fonts/oswald", () => ({ oswald: { className: "oswald" } }));
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/hooks/queries", () => ({
-  useGetParticipatedShoots: () => ({ participatedShoots: mockParticipated, trackedShoots: mockTracked, isLoading: mockLoading, isError: mockError, refetch: mockRefetch }),
+  useGetParticipatedShoots: () => ({ data: mockShoots, isLoading: mockLoading, isError: mockError, refetch: mockRefetch }),
   useDeleteAccount: () => ({ mutateAsync: jest.fn(), isPending: false }),
   useUpdateUsername: () => ({ mutateAsync: jest.fn(), isPending: false }),
 }));
 
 beforeEach(() => {
   jest.clearAllMocks(); mockLoading = false; mockError = false;
-  const own = Shoot.from(createTestShootData(), "user-1");
-  const other = Shoot.from(createTestShootData({ id: "shoot-2", createdBy: "user-2", createdAt: new Date("2026-01-02T10:00:00Z") }), "user-1");
-  const tracked = Shoot.from(createTestShootData({ id: "shoot-3", createdAt: new Date("2026-01-03T10:00:00Z"), participants: [] }), "user-1");
-  mockParticipated = [own, other]; mockTracked = [own, tracked];
+  mockShoots = [
+    createTestShootData({ id: "shoot-3", createdAt: "2026-01-03T10:00:00Z" }),
+    createTestShootData({ id: "shoot-2", createdBy: "user-2", createdAt: "2026-01-02T10:00:00Z" }),
+    createTestShootData(),
+  ];
 });
 
-const renderHistory = () => render(<HistoryPage currentUser={testUser} />);
+const renderHistory = () => renderPage(<HistoryPage currentUserId={testUser.id} />);
 
 it("shows a retry instead of an empty history when retrieval fails", () => {
   mockError = true;
-  mockParticipated = []; mockTracked = [];
+  mockShoots = [];
   renderHistory();
   expect(screen.getByText("Unable to load history")).toBeInTheDocument();
   expect(screen.queryByText("No shoot history yet")).not.toBeInTheDocument();
@@ -51,9 +52,10 @@ beforeAll(() => {
   global.ResizeObserver = jest.fn().mockImplementation(() => ({ observe: jest.fn(), unobserve: jest.fn(), disconnect: jest.fn() }));
 });
 
-it("deduplicates, sorts newest first and preserves relationship filters", () => {
+it("shows every shoot once in server order and preserves relationship filters", () => {
   renderHistory();
   expect(screen.getAllByRole("article")).toHaveLength(3);
+  expect(screen.getAllByText("Your score")).toHaveLength(3);
   const timeline = screen.getByRole("list", { name: "Shoot timeline" });
   const dates = Array.from(timeline.querySelectorAll("time"), time => time.dateTime);
   expect(screen.getAllByRole("article").every(article => !article.querySelector("time"))).toBe(true);
@@ -77,15 +79,15 @@ it("opens summary routes and hosts no trends controls", () => {
 it("shows loading, an empty history and a useful way back to setup", () => {
   mockLoading = true; const { rerender } = renderHistory();
   expect(screen.getByRole("status", { name: "Loading your shoot history" })).toBeInTheDocument();
-  mockLoading = false; mockParticipated = []; mockTracked = [];
-  rerender(<HistoryPage currentUser={testUser} />);
+  mockLoading = false; mockShoots = [];
+  rerender(<HistoryPage currentUserId={testUser.id} />);
   expect(screen.getByText("No shoot history yet")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "New shoot" }));
   expect(mockPush).toHaveBeenCalledWith("/");
 });
 
 it("shows an empty filter without discarding the other history entries", () => {
-  mockTracked = []; mockParticipated = [Shoot.from(createTestShootData({ createdBy: "user-2" }), "user-1")];
+  mockShoots = [createTestShootData({ createdBy: "user-2" })];
   renderHistory();
   fireEvent.click(screen.getByRole("button", { name: "Tracked 0" }));
   expect(screen.getByText("No Tracked Shoots")).toBeInTheDocument();

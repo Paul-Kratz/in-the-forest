@@ -1,6 +1,6 @@
 import { localDb, type LocalShoot, type PendingScore } from "@/db/localDb";
 import { applyScore } from "./applyScore";
-import { Shoot } from "@/models";
+import { scoreAt, type IDenormalizedParticipant } from "@/models";
 
 type LocalScoreInput = Pick<
   PendingScore,
@@ -83,6 +83,15 @@ export async function checkOtherShoots(shootId: string, userId: string) {
   if (other) throw new ScoreQueueError("Sync the other shoot on this device first.");
 }
 
+function nextArcherId(participants: IDenormalizedParticipant[], currentId: string, station: number) {
+  const current = participants.findIndex(p => p.id === currentId);
+  for (let offset = 1; offset < participants.length; offset++) {
+    const next = participants[(current + offset) % participants.length];
+    if (scoreAt(next, station) === null) return next.id;
+  }
+  return currentId;
+}
+
 export function saveLocalScore(input: LocalScoreInput) {
   const { shoots, pendingScores } = localDb;
   const { userId, participantId, roundNumber, score } = input;
@@ -116,19 +125,13 @@ export function saveLocalScore(input: LocalScoreInput) {
       throw new Error("Unknown participant or station.");
     }
 
-    const next =
-      score === null
-        ? null
-        : Shoot.from(shoot, userId).getNextUnscoredParticipant(
-            participantId,
-            roundNumber,
-          );
-
     await shoots.put({
       ...local,
       shoot,
       currentStation: roundNumber,
-      selectedParticipantId: next?.id ?? participantId,
+      selectedParticipantId: score === null
+        ? participantId
+        : nextArcherId(shoot.participants, participantId, roundNumber),
     });
     await pendingScores.add(edit);
   });

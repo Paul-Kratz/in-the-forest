@@ -43,7 +43,6 @@ const SCORING_ROWS = [
 ] as const;
 
 export const marbleArchersClub: ClubData = {
-  id: "marble_archers",
   name: "Marble Archers",
   totalStations: 14,
   pegColors: ["yellow", "blue", "black"],

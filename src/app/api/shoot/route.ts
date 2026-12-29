@@ -2,7 +2,7 @@ import { createNewShoot } from "@/functions/createNewShoot";
 import { deleteShoot } from "@/functions/deleteShoot";
 import { isValidObjectId } from "@/helpers/isValidObjectId";
 import {
-  CREATE_SHOOT_VALIDATION_ERRORS,
+  ShootValidationError,
   isShootParticipantInput,
 } from "@/helpers/shootParticipantInput";
 import { updateShoot } from "@/functions/updateShoot";
@@ -23,9 +23,8 @@ export async function POST(request: NextRequest) {
     const { clubId, participants } = body;
     const club = typeof clubId === "string" ? CLUBS[clubId] : undefined;
     const allowedPegColors = getClubPegColors(club);
-    const participantInputsProvided = Array.isArray(participants);
 
-    if (!clubId || !participantInputsProvided) {
+    if (!clubId || !Array.isArray(participants)) {
       return NextResponse.json(
         {
           error: "Missing required fields: participants or clubId",
@@ -36,10 +35,7 @@ export async function POST(request: NextRequest) {
 
     if (
       !club ||
-      (participantInputsProvided &&
-        !(participants as unknown[]).every((participant) =>
-          isShootParticipantInput(participant, allowedPegColors),
-        ))
+      !participants.every(participant => isShootParticipantInput(participant, allowedPegColors))
     ) {
       return NextResponse.json(
         {
@@ -57,20 +53,11 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(shoot, { status: 201 });
   } catch (error) {
-    const errorMessage =
-      error instanceof Error ? error.message : "Internal server error";
-    const isValidationError = CREATE_SHOOT_VALIDATION_ERRORS.has(errorMessage);
-
-    if (!isValidationError) {
-      console.error("Error creating shoot");
+    if (error instanceof ShootValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
     }
-
-    return NextResponse.json(
-      { error: isValidationError ? errorMessage : "Internal server error" },
-      {
-        status: isValidationError ? 400 : 500,
-      },
-    );
+    console.error("Error creating shoot");
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
 

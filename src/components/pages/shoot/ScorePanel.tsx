@@ -1,6 +1,6 @@
 "use client";
 
-import { ShootParticipant } from "@/models";
+import type { ShootParticipant } from "@/models";
 import { CLUBS } from "@/constants";
 import { Check } from "lucide-react";
 
@@ -28,7 +28,7 @@ export function ScorePanel({
     }`;
 
   return (
-    <section aria-label={`Score for ${selectedParticipantUser?.getParticipantLabel() ?? "archer"}`} className="space-y-4">
+    <section aria-label={`Score for ${selectedParticipantUser?.label ?? "archer"}`} className="space-y-4">
       {clubData.scoringRows.map((row) => (
         <fieldset key={row.label} className="min-w-0">
           <legend className="mb-2 w-full text-sm">

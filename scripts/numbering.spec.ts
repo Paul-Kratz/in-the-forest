@@ -1,65 +1,61 @@
 /** @jest-environment node */
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { drizzle } from "drizzle-orm/pglite";
-import { ObjectId } from "mongodb";
-import * as schema from "../src/db/schema";
-import { emptySnapshot, mapUser } from "./mongo-snapshot";
-import { snapshotDigest, stageSnapshot } from "./stage-snapshot";
 
-it.each([false, true])("upgrades the original schema without hiding pre-existing drift (drift=%s)", async drift => {
+const schema = () => readFileSync("drizzle/0000_archery.sql", "utf8");
+const upgrade = () => readFileSync("drizzle/0001_user_numbers.sql", "utf8");
+
+it("upgrades user numbers while preserving assigned values and ordering dated and undated users", async () => {
   const client = new PGlite();
   try {
-    await client.exec(readFileSync("drizzle/0000_archery.sql", "utf8"));
-    const db = drizzle(client, { schema });
-    const data = emptySnapshot();
-    // ID timestamp in 2020, between the two known creation dates.
-    const missingDate = mapUser({ _id: new ObjectId("5e0be1000000000000000001") });
-    const later = mapUser({ _id: new ObjectId(), createdAt: new Date("2022-01-01") });
-    const earlier = mapUser({ _id: new ObjectId(), createdAt: new Date("2019-01-01") });
-    const assigned = mapUser({ _id: new ObjectId(), userNumber: 8 });
-    data.users.push(later, earlier, missingDate, assigned);
-    const shoot = {
-      id: new ObjectId().toHexString(), createdBy: earlier.id, clubId: "test", totalStations: 1,
-      version: 0, schemaVersion: 1, notes: null, completed: false, completedAt: null,
-      createdAt: new Date(), updatedAt: new Date(),
-    };
-    const legacy = { ...data, shoots: [shoot] };
-    const original = snapshotDigest(legacy as typeof data);
-    data.shoots.push({ ...shoot, lastMutationId: null });
-    for (const user of data.users) {
-      await client.query("insert into users(id, created_at, updated_at, user_number) values ($1,$2,null,$3)",
-        [user.id, user.createdAt, user.userNumber]);
-    }
-    await client.query("insert into shoots(id, created_by, club_id, total_stations, created_at, updated_at) values ($1,$2,$3,1,$4,$5)",
-      [shoot.id, shoot.createdBy, shoot.clubId, shoot.createdAt, shoot.updatedAt]);
-    await client.query("insert into mongo_archive.import_state values ('staged',$1)", [original]);
-    if (drift) await client.exec("update users set name = 'Independent'");
-    await client.exec(readFileSync("drizzle/0001_user_numbers.sql", "utf8"));
+    await client.exec(schema());
+    // The undated user's original ID places them between 2019 and 2022.
+    await client.exec(`
+      insert into users(id, name, created_at, user_number) values
+        ('a', 'Assigned', '2020-01-01', 42),
+        ('b', 'Later', '2022-01-01', null),
+        ('600000000000000000000003', 'Undated', null, null),
+        ('d', 'Earlier', '2019-01-01', null);
+      insert into shoots(id, created_by, club_id, total_stations)
+        values ('existing', 'd', 'carrowmore', 18);
+    `);
+
+    await client.exec(upgrade());
     await client.exec(readFileSync("drizzle/0002_score_receipt.sql", "utf8"));
-    expect(snapshotDigest({ ...data, shoots: await db.select().from(schema.shoots) })).toBe(original);
-    expect(await db.select().from(schema.importState)).toEqual([
-      { id: "staged", digest: original, legacyNumbering: true },
+    const shoots = await client.query("select id, last_mutation_id from shoots");
+    expect(shoots.rows).toEqual([{ id: "existing", last_mutation_id: null }]);
+    const { rows } = await client.query(
+      "select name, user_number from users order by user_number",
+    );
+    expect(rows).toEqual([
+      { name: "Assigned", user_number: 42 },
+      { name: "Earlier", user_number: 43 },
+      { name: "Undated", user_number: 44 },
+      { name: "Later", user_number: 45 },
     ]);
-    const result = await db.select().from(schema.users).orderBy(schema.users.userNumber);
-    expect(result.map(u => [u.id, u.userNumber])).toEqual([
-      [assigned.id, 8], [earlier.id, 9], [missingDate.id, 10], [later.id, 11],
-    ]);
-    const changed = { ...data, users: [earlier, assigned] };
-    if (drift) {
-      const matching = { ...data, users: data.users.map(u => ({ ...u, name: "Independent" })) };
-      await expect(stageSnapshot(db, matching, "verify")).rejects.toThrow("baseline");
-      await expect(stageSnapshot(db, changed, "refresh")).rejects.toThrow("independent changes");
-    } else {
-      await expect(stageSnapshot(db, data, "verify")).resolves.toBe("verified");
-      await stageSnapshot(db, changed, "refresh");
-      expect((await db.select().from(schema.importState))[0].legacyNumbering).toBe(false);
-      await expect(stageSnapshot(db, changed, "verify")).resolves.toBe("verified");
-      await client.exec("update shoots set last_mutation_id = 'independent'");
-      await expect(stageSnapshot(db, data, "refresh")).rejects.toThrow("independent changes");
-      const [next] = await db.insert(schema.users).values({ name: "Next" }).returning();
-      expect(next.userNumber).toBe(12);
-    }
+    const next = await client.query<{ user_number: number }>(
+      "insert into users(id, name) values ('000000000000000000000005', 'Next') returning user_number",
+    );
+    expect(next.rows[0].user_number).toBe(46);
+  } finally {
+    await client.close();
+  }
+}, 20000);
+
+it("allocates sequential numbers and does not reuse a deleted number", async () => {
+  const client = new PGlite();
+  try {
+    await client.exec(schema());
+    await client.exec(upgrade());
+    const created = await client.query<{ user_number: number }>(
+      "insert into users(id, name) values ('a', 'A'), ('b', 'B'), ('c', 'C') returning user_number",
+    );
+    expect(created.rows.map(row => row.user_number)).toEqual([1, 2, 3]);
+    await client.query("delete from users where user_number = 3");
+    const next = await client.query<{ user_number: number }>(
+      "insert into users(id, name) values ('d', 'D') returning user_number",
+    );
+    expect(next.rows[0].user_number).toBe(4);
   } finally {
     await client.close();
   }

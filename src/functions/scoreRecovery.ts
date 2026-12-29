@@ -1,5 +1,5 @@
 import { localDb, type PendingScore } from "@/db/localDb";
-import { Shoot, type IShootDenormalized } from "@/models";
+import { participantView, type IShootDenormalized } from "@/models";
 import { applyScore } from "./applyScore";
 import { ScoreQueueError, withShootLock } from "./localDb";
 import { forgetOfflineShoot } from "./offlineAccess";
@@ -68,7 +68,7 @@ export function reviewPendingScores(shootId: string, userId: string, signal?: Ab
       "r", localDb.shoots, localDb.pendingScores, () => readPendingCard(key, userId),
     );
     signal?.throwIfAborted();
-    const localShoot = Shoot.from(local.shoot, userId);
+    const labels = new Map(local.shoot.participants.map(p => [p.id, participantView(p, userId).label]));
     return {
       shootId: key,
       userId,
@@ -76,7 +76,7 @@ export function reviewPendingScores(shootId: string, userId: string, signal?: Ab
       serverVersion: server?.__v ?? null,
       serverStatus: !server ? "deleted" : server.completed ? "completed" : "active",
       rows: pending.map((edit) => ({
-        participant: localShoot.getParticipantById(edit.participantId)?.getParticipantLabel() ?? edit.participantId,
+        participant: labels.get(edit.participantId) ?? edit.participantId,
         participantId: edit.participantId,
         station: edit.roundNumber,
         localScore: edit.score,

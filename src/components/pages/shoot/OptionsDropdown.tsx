@@ -2,11 +2,11 @@ import { useRef, useState } from "react";
 import { Button, DropdownMenu } from "@radix-ui/themes";
 import { LogOut, Settings } from "lucide-react";
 import { ExitDialog } from "./ExitDialog";
-import { Shoot } from "@/models";
+import type { IShootDenormalized } from "@/models";
 import { useShootContext } from "@/contexts/ShootContext";
 import { scorebookStyles, scorebookTheme } from "@/components/shared/scorebookTheme";
 
-type OptionsDropdownProps = { shoot: Shoot; disableExit?: boolean };
+type OptionsDropdownProps = { shoot: IShootDenormalized; disableExit?: boolean };
 
 export const OptionsDropdown = ({ shoot, disableExit }: OptionsDropdownProps) => {
   const { showScores, setShowScores } = useShootContext();

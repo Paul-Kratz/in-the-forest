@@ -1,8 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { ShootProvider } from "@/contexts/ShootContext";
-import { ShootParticipant, type IDenormalizedParticipant } from "@/models";
+import { ShootProvider, useShootContext } from "@/contexts/ShootContext";
+import { participantView, type IDenormalizedParticipant } from "@/models";
 import { ParticipantSelector } from "./ParticipantSelector";
-import { ShowScoresToggle } from "./ShotScoresToggle";
 
 const participantData: IDenormalizedParticipant[] = [
   {
@@ -30,8 +29,14 @@ participantData.push({
 });
 
 const participants = participantData.map(
-  (participant) => new ShootParticipant(participant, "user-1"),
+  (participant) => participantView(participant, "user-1"),
 );
+
+function ShowScoresToggle() {
+  const { showScores, setShowScores } = useShootContext();
+  return <input type="checkbox" aria-label="Show Scores" checked={showScores}
+    onChange={event => setShowScores(event.target.checked)} />;
+}
 
 const renderParticipantSelector = () =>
   render(

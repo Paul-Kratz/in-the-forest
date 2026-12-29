@@ -5,7 +5,6 @@ import { AccountSection } from "@/components/shared/navDrawer/AccountSection";
 import { ForestLoader } from "@/components/shared/ForestLoader";
 import { scorebookTheme } from "@/components/shared/scorebookTheme";
 import { ACTIVE_SHOOT_COOKIE } from "@/constants";
-import { QueryProvider } from "@/contexts/QueryContext";
 import { lockScorecards } from "@/hooks/useScoringAccess";
 import { useDeleteAccount } from "@/hooks/queries";
 import { oswald } from "@/fonts/oswald";
@@ -22,15 +21,7 @@ import { ScoreQueueError, withOwnerLock } from "@/functions/localDb";
 const drawerItemClasses =
   "flex w-full min-h-11 items-center gap-3 px-5 text-base text-foreground hover:bg-background focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground";
 
-// The header (and therefore the drawer) renders on every page, including any
-// outside the app-level providers, so the drawer brings its own query provider.
-export const NavDrawer = () => (
-  <QueryProvider>
-    <NavDrawerContent />
-  </QueryProvider>
-);
-
-const NavDrawerContent = () => {
+export const NavDrawer = () => {
   const router = useRouter();
   const { data: session } = useSession();
   const pendingCount = useLiveQuery(async () => {

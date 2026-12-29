@@ -1,7 +1,6 @@
 "use client";
 
-import { IShootDenormalized, IUser, Shoot } from "@/models";
-import { Theme } from "@radix-ui/themes";
+import { type IShootDenormalized, participantView } from "@/models";
 import { ArrowLeft, ChevronDown, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -14,31 +13,31 @@ import { StationBreakdownCard } from "./summary/StationBreakdownCard";
 import { SummaryHeaderCard } from "./summary/SummaryHeaderCard";
 import { ArcherTotals } from "./summary/ArcherTotals";
 import { ScorebookHeader } from "../shared/ScorebookHeader";
-import { scorebookTheme } from "../shared/scorebookTheme";
 
 export const SummaryPage = ({
-  currentUser,
-  shootInfo,
+  currentUserId,
+  shootInfo: shoot,
 }: {
-  currentUser: IUser;
+  currentUserId: string;
   shootInfo: IShootDenormalized;
 }) => {
   const router = useRouter();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const { mutateAsync: deleteShoot, isPending: isDeleting } = useDeleteShoot();
-  const shoot = Shoot.from(shootInfo, currentUser.id);
-  const detailedParticipants = shoot.participants.filter(
+  const isOwner = shoot.createdBy === currentUserId;
+  const participants = shoot.participants.map(p => participantView(p, currentUserId));
+  const detailedParticipants = participants.filter(
     (participant) =>
       participant.scoreDetailsVisible &&
-      (shoot.isCreatedBy(currentUser.id) || participant.isCurrentUser),
+      (isOwner || participant.isCurrentUser),
   );
 
   const handleDelete = async () => {
-    if (isDeleting || !shoot.isCreatedBy(currentUser.id)) return;
+    if (isDeleting || !isOwner) return;
     setDeleteError(null);
     try {
-      await deleteShoot({ shootId: shoot.id, expectedVersion: shootInfo.__v });
+      await deleteShoot({ shootId: shoot.id, expectedVersion: shoot.__v });
       router.replace("/history");
       router.refresh();
     } catch (error) {
@@ -51,14 +50,7 @@ export const SummaryPage = ({
   };
 
   return (
-    <Theme
-      accentColor="green"
-      grayColor="olive"
-      radius="small"
-      panelBackground="solid"
-      style={scorebookTheme}
-      className="min-h-dvh bg-background text-foreground"
-    >
+    <div className="min-h-dvh bg-background text-foreground">
       <ScorebookHeader
         rightSlot={
           <button
@@ -76,8 +68,8 @@ export const SummaryPage = ({
         >
           Shoot summary
         </h1>
-        <SummaryHeaderCard currentUserId={currentUser.id} shootInfo={shoot} />
-        {shoot.participants.length === 0 ? (
+        <SummaryHeaderCard isOwner={isOwner} shootInfo={shoot} />
+        {participants.length === 0 ? (
           <p className="mt-8 border-t border-border pt-6 text-muted-foreground">
             There are no archers in this shoot.
           </p>
@@ -88,7 +80,7 @@ export const SummaryPage = ({
                 Archers
               </h2>
               <ArcherTotals
-                participants={shoot.participants}
+                participants={participants}
                 totalStations={shoot.totalStations}
               />
             </section>
@@ -128,7 +120,7 @@ export const SummaryPage = ({
             )}
           </>
         )}
-        {shoot.isCreatedBy(currentUser.id) && (
+        {isOwner && (
           <div className="mt-8 border-t border-border pt-4">
             <button
               type="button"
@@ -152,6 +144,6 @@ export const SummaryPage = ({
           if (!isDeleting) setDeleteOpen(false);
         }}
       />
-    </Theme>
+    </div>
   );
 };

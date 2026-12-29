@@ -46,7 +46,6 @@ const SCORING_ROWS = [
 ] as const;
 
 export const carrowmoreArcheryClub: ClubData = {
-  id: "carrowmore",
   name: "Carrowmore Archery",
   totalStations: 18,
   pegColors: ["red", "yellow"],

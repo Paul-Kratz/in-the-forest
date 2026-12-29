@@ -3,7 +3,6 @@ import { ACTIVE_SHOOT_COOKIE } from "@/constants";
 import { getResumableShootId } from "@/functions/getShoot";
 import { listUsers } from "@/functions/users";
 import { auth } from "@/lib/auth";
-import { IUser } from "@/models";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -28,7 +27,11 @@ export default async function Home() {
       activeShootId={activeShootId}
       users={users}
       companions={companions}
-      currentUser={session.user as IUser}
+      currentUser={{
+        id: session.user.id,
+        name: session.user.name,
+        email: session.user.email,
+      }}
     />
   );
 }

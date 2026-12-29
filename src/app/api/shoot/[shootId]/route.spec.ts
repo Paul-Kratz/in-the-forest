@@ -1,6 +1,5 @@
 const mockAuth = jest.fn();
 const mockGetShootWithAccess = jest.fn();
-const mockFormatResponse = jest.fn();
 
 jest.mock("@/lib/auth", () => ({
   auth: mockAuth,
@@ -10,101 +9,76 @@ jest.mock("@/functions/getShoot", () => ({
   getShootWithAccess: mockGetShootWithAccess,
 }));
 
-jest.mock("@/helpers/formatResponse", () => ({
-  formatResponse: mockFormatResponse,
-}));
-
 import { GET } from "./route";
 import { createTestShootData } from "@/testFixtures/shoot";
 
 describe("/api/shoot/[shootId]", () => {
   const validShootId = "507f1f77bcf86cd799439011";
+  const userId = "session-user";
+  const requestShoot = (shootId = validShootId) => GET(
+    new Request(`http://localhost:3000/api/shoot/${shootId}`),
+    { params: Promise.resolve({ shootId }) },
+  );
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    jest.resetAllMocks();
+    mockAuth.mockResolvedValue({ user: { id: userId } });
   });
 
   it("returns 401 when unauthenticated", async () => {
     mockAuth.mockResolvedValue(null);
 
-    const response = await GET({} as Request, {
-      params: Promise.resolve({ shootId: validShootId }),
-    });
+    const response = await requestShoot();
 
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "Unauthorized" });
-  });
-
-  it("returns 403 for users outside the shoot", async () => {
-    mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-    mockGetShootWithAccess.mockResolvedValue({
-      exists: true,
-      isCreator: false,
-      isParticipant: false,
-    });
-
-    const response = await GET({} as Request, {
-      params: Promise.resolve({ shootId: validShootId }),
-    });
-
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "Forbidden" });
-    expect(mockFormatResponse).not.toHaveBeenCalled();
-  });
-
-  it("enables local scoring only for the authenticated owner", async () => {
-    const shoot = { id: "shoot-1" };
-    const formattedShoot = createTestShootData({ createdBy: "session-user" });
-
-    mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-    mockGetShootWithAccess.mockResolvedValue({
-      exists: true,
-      isCreator: true,
-      isParticipant: true,
-      shoot,
-    });
-    mockFormatResponse.mockReturnValue(formattedShoot);
-
-    const response = await GET({} as Request, {
-      params: Promise.resolve({ shootId: validShootId }),
-    });
-
-    expect(mockGetShootWithAccess).toHaveBeenCalledWith({
-      shootId: validShootId,
-      userId: "session-user",
-    });
-    expect(mockFormatResponse).toHaveBeenCalledWith(shoot);
-    expect(response.status).toBe(200);
-    expect(response.headers.get("X-Score-Sync")).toBe("1");
-    expect(await response.json()).toEqual(JSON.parse(JSON.stringify(formattedShoot)));
+    expect(mockGetShootWithAccess).not.toHaveBeenCalled();
   });
 
   it("returns 400 for malformed shoot ids", async () => {
-    mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-
-    const response = await GET({} as Request, {
-      params: Promise.resolve({ shootId: "bad-id" }),
-    });
+    const response = await requestShoot("bad-id");
 
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "Invalid shootId" });
     expect(mockGetShootWithAccess).not.toHaveBeenCalled();
   });
 
-  it("does not send other archers' detailed scores to a participant", async () => {
-    const fixture = createTestShootData({ createdBy: "tracker" });
-    const own = { ...fixture.participants[0], id: "own", user: "session-user" };
-    const shoot = { ...fixture, participants: [own, fixture.participants[0]] };
-    mockAuth.mockResolvedValue({ user: { id: "session-user" } });
-    mockGetShootWithAccess.mockResolvedValue({ exists: true, isCreator: false, isParticipant: true, shoot });
-    mockFormatResponse.mockReturnValue(shoot);
-    const response = await GET({} as Request, { params: Promise.resolve({ shootId: validShootId }) });
-    expect(response.headers.get("X-Score-Sync")).toBeNull();
+  it.each([
+    ["forbidden", 403, "Forbidden"],
+    ["not-found", 404, "Shoot not found"],
+  ])("returns %s as status %i", async (result, status, error) => {
+    mockGetShootWithAccess.mockResolvedValue(result);
+
+    const response = await requestShoot();
+
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ error });
+  });
+
+  it.each([
+    ["creator", userId, "1"],
+    ["participant", "other-user", null],
+  ])("returns a private shoot response for the %s", async (_role, createdBy, scoreSync) => {
+    const shoot = createTestShootData({ id: validShootId, createdBy });
+    mockGetShootWithAccess.mockResolvedValue(shoot);
+
+    const response = await requestShoot();
+
+    expect(mockGetShootWithAccess).toHaveBeenCalledWith({ shootId: validShootId, userId });
+    expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-    const body = await response.json();
-    expect(body.participants[0].scores).toHaveLength(2);
-    expect(body.participants[1].scores).toEqual([]);
-    expect(body.participants[1].totalScore).toBe(20);
-    expect(body.participants[1].scoreDetailsVisible).toBe(false);
+    expect(response.headers.get("X-Score-Sync")).toBe(scoreSync);
+    expect(await response.json()).toEqual(JSON.parse(JSON.stringify(shoot)));
+  });
+
+  it("returns 500 when the shoot read fails", async () => {
+    const logError = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockGetShootWithAccess.mockRejectedValue(new Error("Read failed"));
+
+    const response = await requestShoot();
+    logError.mockRestore();
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Internal server error" });
   });
 });

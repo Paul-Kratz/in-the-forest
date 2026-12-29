@@ -34,7 +34,6 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/fonts/oswald", () => ({ oswald: { className: "font-oswald" } }));
 
 jest.mock("@radix-ui/themes", () => ({
-  Theme: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button type="button" {...props}>{children}</button>
   ),

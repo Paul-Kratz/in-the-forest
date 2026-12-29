@@ -5,8 +5,6 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import { scorebookStyles, scorebookTheme } from "@/components/shared/scorebookTheme";
 
 type StationNavigationCardProps = {
-  canGoNext: boolean;
-  canGoPrevious: boolean;
   currentStation: number;
   disabled?: boolean;
   onStationChange: (station: number) => void;
@@ -16,8 +14,6 @@ type StationNavigationCardProps = {
 };
 
 export function StationNavigationCard({
-  canGoNext,
-  canGoPrevious,
   currentStation,
   disabled = false,
   onStationChange,
@@ -29,7 +25,7 @@ export function StationNavigationCard({
   return (
     <nav aria-label="Station navigation" className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-background px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8">
       <div className="mx-auto flex max-w-xl items-center gap-3">
-        <button type="button" className={arrowClass} aria-label="Previous station" onClick={() => onStationChange(currentStation - 1)} disabled={!canGoPrevious || disabled}>
+        <button type="button" className={arrowClass} aria-label="Previous station" onClick={() => onStationChange(currentStation - 1)} disabled={currentStation <= 1 || disabled}>
           <ArrowLeft aria-hidden="true" className="h-5 w-5" />
         </button>
         <div className="min-w-0 flex-1">
@@ -46,7 +42,7 @@ export function StationNavigationCard({
             </Select.Content>
           </Select.Root>
         </div>
-        <button type="button" className={arrowClass} aria-label="Next station" onClick={() => onStationChange(currentStation + 1)} disabled={!canGoNext || disabled}>
+        <button type="button" className={arrowClass} aria-label="Next station" onClick={() => onStationChange(currentStation + 1)} disabled={currentStation >= totalStations || disabled}>
           <ArrowRight aria-hidden="true" className="h-5 w-5" />
         </button>
       </div>

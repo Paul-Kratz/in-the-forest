@@ -1,22 +1,7 @@
-import { CLUBS } from "@/constants";
+import { getRegisteredParticipantDisplayName } from "@/helpers/participantDisplay";
+import { isParticipantUser } from "@/helpers/shootScoreVisibility";
 
 type DateLike = Date | string | null | undefined;
-
-const toDate = (value: DateLike): Date => {
-  if (value instanceof Date) {
-    return value;
-  }
-
-  return new Date(value ?? Date.now());
-};
-
-const toNullableDate = (value: DateLike): Date | null => {
-  if (!value) {
-    return null;
-  }
-
-  return value instanceof Date ? value : new Date(value);
-};
 
 export interface IDenormalizedScore {
   id?: string;
@@ -63,282 +48,33 @@ export interface IShootDenormalized {
   participants: IDenormalizedParticipant[];
 }
 
-export class ShootScore {
-  id: string;
-  roundNumber: number;
-  score: number | null;
-  scoredAt: Date | null;
+export function participantView(participant: IDenormalizedParticipant, currentUserId: string) {
+  const { guestName, user, scores } = participant;
+  const isCurrentUser = isParticipantUser(participant, currentUserId);
+  const profile = typeof user === "object" && user ? user : {};
+  const displayName = guestName?.trim() || getRegisteredParticipantDisplayName(profile, isCurrentUser);
+  const scoreDetailsVisible = participant.scoreDetailsVisible !== false;
 
-  constructor(scoreData: IDenormalizedScore) {
-    this.id = scoreData.id ?? "";
-    this.roundNumber = scoreData.roundNumber;
-    this.score = scoreData.score;
-    this.scoredAt = toNullableDate(scoreData.scoredAt);
-  }
-
-  get isScored() {
-    return this.score !== null;
-  }
+  return {
+    ...participant,
+    isCurrentUser,
+    isGuest: Boolean(guestName?.trim()),
+    displayName,
+    label: isCurrentUser ? `${displayName} (you)` : displayName,
+    scoreDetailsVisible,
+    completedStationCount: scoreDetailsVisible
+      ? scores.filter(({ score }) => score !== null).length
+      : participant.scoredCount,
+  };
 }
 
-export class ShootParticipant {
-  id: string;
-  user?: IDenormalizedParticipant["user"];
-  guestName?: string | null;
-  guestNameNormalized?: string | null;
-  pegColor?: string | null;
-  joinedAt: Date;
-  scores: ShootScore[];
-  scoreDetailsVisible: boolean;
-  totalScore: number;
-  scoredCount: number;
-  isCurrentUser: boolean;
+export type ShootParticipant = ReturnType<typeof participantView>;
 
-  constructor(
-    participantData: IDenormalizedParticipant,
-    currentUserId: string,
-  ) {
-    this.id = participantData.id;
-    this.user = participantData.user;
-    this.guestName = participantData.guestName;
-    this.guestNameNormalized = participantData.guestNameNormalized;
-    this.pegColor = participantData.pegColor;
-    this.joinedAt = toDate(participantData.joinedAt);
-    this.scores = participantData.scores.map((score) => new ShootScore(score));
-    this.scoreDetailsVisible = participantData.scoreDetailsVisible !== false;
-    this.totalScore = participantData.totalScore;
-    this.scoredCount = participantData.scoredCount;
-    this.isCurrentUser = this.userId === currentUserId && !this.isGuest;
-  }
-
-  get isGuest() {
-    return Boolean(this.guestName?.trim());
-  }
-
-  get userId() {
-    if (typeof this.user === "string") {
-      return this.user;
-    }
-
-    return this.user?.id ?? null;
-  }
-
-  get displayName() {
-    const guestName = this.guestName?.trim();
-
-    if (guestName) {
-      return guestName;
-    }
-
-    if (
-      this.user &&
-      typeof this.user === "object" &&
-      ("name" in this.user || "email" in this.user)
-    ) {
-      const name = this.user.name?.trim();
-
-      if (name) {
-        return name;
-      }
-
-      return (
-        this.user.email?.trim() ||
-        (this.isCurrentUser ? "You" : "Unnamed archer")
-      );
-    }
-
-    return this.isCurrentUser ? "You" : "Unnamed archer";
-  }
-
-  get completedStationCount() {
-    if (!this.scoreDetailsVisible) return this.scoredCount;
-    return this.scores.filter((score) => score.isScored).length;
-  }
-
-  get averageScore() {
-    return this.completedStationCount === 0
-      ? 0
-      : this.totalScore / this.completedStationCount;
-  }
-
-  getScoreForStation(station: number) {
-    return (
-      this.scores.find((score) => score.roundNumber === station)?.score ?? null
-    );
-  }
-
-  hasScoreForStation(station: number) {
-    return this.getScoreForStation(station) !== null;
-  }
-
-  getScoreCounts(possibleScores: number[]) {
-    const counts = new Map<number, number>();
-
-    possibleScores.forEach((score) => counts.set(score, 0));
-    this.scores.forEach(({ score }) => {
-      if (score !== null && counts.has(score)) {
-        counts.set(score, counts.get(score)! + 1);
-      }
-    });
-
-    return counts;
-  }
-
-  getParticipantLabel() {
-    if (this.isCurrentUser && !this.isGuest) {
-      return `${this.displayName} (you)`;
-    }
-
-    return this.displayName;
-  }
+export function scoreAt(participant: Pick<IDenormalizedParticipant, "scores">, station: number) {
+  return participant.scores.find(row => row.roundNumber === station)?.score ?? null;
 }
-
-export class Shoot {
-  id: string;
-  version: number;
-  schemaVersion: number;
-  createdAt: Date;
-  updatedAt: Date;
-  firstScoredAt: Date | null;
-  completedAt: Date | null;
-  createdBy: string;
-  clubId: string;
-  clubData?: ClubData;
-  totalStations: number;
-  completed: boolean;
-  notes?: string | null;
-  participantCount: number;
-  scoredCount: number;
-  totalScoreSlots: number;
-  participants: ShootParticipant[];
-
-  constructor(shootData: IShootDenormalized, currentUserId: string) {
-    this.id = shootData.id;
-    this.version = shootData.__v;
-    this.schemaVersion = shootData.schemaVersion;
-    this.createdAt = toDate(shootData.createdAt);
-    this.updatedAt = toDate(shootData.updatedAt);
-    this.firstScoredAt = toNullableDate(shootData.firstScoredAt);
-    this.completedAt = toNullableDate(shootData.completedAt);
-    this.createdBy = shootData.createdBy;
-    this.clubId = shootData.clubId;
-    this.clubData = CLUBS[shootData.clubId];
-    this.totalStations = shootData.totalStations;
-    this.completed = Boolean(shootData.completed);
-    this.notes = shootData.notes;
-    this.participantCount = shootData.participantCount;
-    this.scoredCount = shootData.scoredCount;
-    this.totalScoreSlots = shootData.totalScoreSlots;
-    this.participants = shootData.participants.map(
-      (participant) => new ShootParticipant(participant, currentUserId),
-    );
-  }
-
-  static from(shootData: IShootDenormalized, currentUserId: string) {
-    return new Shoot(shootData, currentUserId);
-  }
-
-  get remainingScoreCount() {
-    return this.totalScoreSlots - this.scoredCount;
-  }
-
-  get guestCount() {
-    return this.participants.filter((participant) => participant.isGuest)
-      .length;
-  }
-
-  get completedStationCount() {
-    if (this.participants.length === 0) {
-      return 0;
-    }
-
-    return Array.from({ length: this.totalStations }, (_, stationIndex) =>
-      this.participants.every((participant) =>
-        participant.hasScoreForStation(stationIndex + 1),
-      ),
-    ).filter(Boolean).length;
-  }
-
-  get completionPercent() {
-    return this.totalScoreSlots === 0
-      ? 0
-      : Math.round((this.scoredCount / this.totalScoreSlots) * 100);
-  }
-
-  get currentUserParticipant() {
-    return (
-      this.participants.find((participant) => participant.isCurrentUser) ?? null
-    );
-  }
-
-  get topScorer() {
-    return (
-      [...this.participants].sort(
-        (participantA, participantB) =>
-          participantB.totalScore - participantA.totalScore,
-      )[0] ?? null
-    );
-  }
-
-  get topScore() {
-    return this.topScorer?.totalScore ?? 0;
-  }
-
-  get stationCompletionCounts() {
-    return Array.from({ length: this.totalStations }, (_, index) =>
-      this.getStationCompletionCount(index + 1),
-    );
-  }
-
-  get firstParticipant() {
-    return this.participants[0] ?? null;
-  }
-
-  getParticipantById(participantId: string | null) {
-    if (!participantId) {
-      return null;
-    }
-
-    return (
-      this.participants.find(
-        (participant) => participant.id === participantId,
-      ) ?? null
-    );
-  }
-
-  isCreatedBy(userId: string) {
-    return this.createdBy === userId;
-  }
-
-  getStationCompletionCount(station: number) {
-    return this.participants.filter((participant) =>
-      participant.hasScoreForStation(station),
-    ).length;
-  }
-
-  getNextUnscoredParticipant(participantId: string, station: number) {
-    const participantIndex = this.participants.findIndex(
-      (participant) => participant.id === participantId,
-    );
-
-    if (participantIndex === -1 || this.participants.length < 2) {
-      return null;
-    }
-
-    return (
-      Array.from({ length: this.participants.length - 1 }, (_, offset) => {
-        const nextIndex =
-          (participantIndex + offset + 1) % this.participants.length;
-        return this.participants[nextIndex];
-      }).find((participant) => !participant.hasScoreForStation(station)) ?? null
-    );
-  }
-}
-
-export { ShootScore as Score };
 
 export type ClubData = {
-  id: string;
   name: string;
   totalStations: number;
   pegColors: string[];

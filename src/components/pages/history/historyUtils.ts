@@ -1,19 +1,17 @@
-export const truncateString = (str: string, maxLength: number) => {
-  if (str.length <= maxLength) return str;
-  return `${str.slice(0, maxLength)}...`;
-};
+const timeFormatter = new Intl.DateTimeFormat("en-IE", {
+  hour: "numeric",
+  minute: "numeric",
+});
+const dateFormatter = new Intl.DateTimeFormat("en-IE", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
 
-export const formatHistoryDate = (timestamp: number) => {
-  const date = new Date(timestamp);
-  const timeFormatter = new Intl.DateTimeFormat("en-IE", {
-    hour: "numeric",
-    minute: "numeric",
-  });
-  const dateFormatter = new Intl.DateTimeFormat("en-IE", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-
-  return `${dateFormatter.format(date)} · ${timeFormatter.format(date)}`;
-};
+export function formatHistoryDate(value: Date | string | null | undefined) {
+  const date = new Date(value ?? Date.now());
+  return {
+    dateTime: date.toISOString(),
+    label: `${dateFormatter.format(date)} · ${timeFormatter.format(date)}`,
+  };
+}
