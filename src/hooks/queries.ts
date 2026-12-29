@@ -1,6 +1,6 @@
-import { ACTIVE_SHOOT_COOKIE } from "@/constants";
-import { getLocalShoot, hasPendingScores, saveLocalShoot, ScoreQueueError, withShootLock } from "@/functions/localDb";
-import { clearFinishedShoot, forgetOfflineShoot, offlineRevision, restoreOfflineShoot } from "@/functions/offlineAccess";
+import { ACTIVE_SHOOT_COOKIE } from "@/lib/runtimeConfig";
+import { getLocalShoot, hasPendingScores, saveLocalShoot, ScoreQueueError, withShootLock } from "@/offline/scoreQueue";
+import { clearFinishedShoot, forgetOfflineShoot, offlineRevision, restoreOfflineShoot } from "@/offline/offlineAccess";
 import { queryClient } from "@/lib/queryClient";
 import type { IShootDenormalized } from "@/models";
 import { useMutation, useQuery } from "@tanstack/react-query";

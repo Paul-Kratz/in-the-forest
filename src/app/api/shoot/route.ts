@@ -1,14 +1,14 @@
-import { createNewShoot } from "@/functions/createNewShoot";
-import { deleteShoot } from "@/functions/deleteShoot";
-import { isValidObjectId } from "@/helpers/isValidObjectId";
+import { createNewShoot } from "@/server/createNewShoot";
+import { deleteShoot } from "@/server/deleteShoot";
+import { isValidObjectId } from "@/lib/isValidObjectId";
 import {
   ShootValidationError,
   isShootParticipantInput,
-} from "@/helpers/shootParticipantInput";
-import { updateShoot } from "@/functions/updateShoot";
+} from "@/server/shootParticipantInput";
+import { updateShoot } from "@/server/updateShoot";
 import { auth } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
-import { CLUBS, getClubPegColors } from "@/constants";
+import { CLUBS, getClubPegColors } from "@/clubs";
 
 // CREATE A SHOOT
 export async function POST(request: NextRequest) {

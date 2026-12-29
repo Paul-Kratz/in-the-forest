@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { ShootPage } from "@/components/pages/ShootPage";
+import { ShootPage } from "@/components/shoot/ShootPage";
 import { ScorebookStatus } from "@/components/shared/ScorebookStatus";
-import { useOfflineGrant } from "@/hooks/useScoringAccess";
+import { useOfflineGrant } from "@/offline/useScoringAccess";
 
 // This page is identical for everyone. Only the browser can open the saved card.
 export default function OfflinePage() {

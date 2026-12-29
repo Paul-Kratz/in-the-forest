@@ -1,4 +1,4 @@
-import { ScorebookProviders } from "@/contexts/ScorebookProviders";
+import { ScorebookProviders } from "@/components/shared/ScorebookProviders";
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 

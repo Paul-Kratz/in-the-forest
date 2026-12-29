@@ -2,13 +2,13 @@
 
 import { users } from "@/db/schema";
 import { closeDb, db, resetDb } from "@/db/testDb";
-import * as account from "@/functions/deleteUserAccount";
+import * as account from "@/server/deleteUserAccount";
 import { auth } from "@/lib/auth";
 import { eq } from "drizzle-orm";
 import { DELETE, POST } from "./route";
 
 jest.mock("@/lib/auth", () => ({ auth: jest.fn() }));
-jest.mock("@/lib/db", () => jest.requireActual("@/db/testDb"));
+jest.mock("@/db/client", () => jest.requireActual("@/db/testDb"));
 
 const mockAuth = auth as unknown as jest.Mock;
 const userId = "507f1f77bcf86cd799439012";

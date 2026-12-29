@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { LoginPage } from "@/components/pages/login/LoginPage";
+import { LoginPage } from "@/components/login/LoginPage";
 
 export const metadata: Metadata = { title: "Sign in · In the Forest" };
 

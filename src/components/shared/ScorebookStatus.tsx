@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { oswald } from "@/fonts/oswald";
 import { ForestLoader } from "./ForestLoader";
-import { ScorebookHeader } from "./ScorebookHeader";
+import { ScorebookHeader } from "@/components/navigation/ScorebookHeader";
 
 export function ScorebookStatus({ title, description, loadingLabel, children }: {
   title: string;

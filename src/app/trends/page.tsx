@@ -1,5 +1,5 @@
-import { TrendsPage } from "@/components/pages/TrendsPage";
-import { getShootChartData } from "@/functions/getShootChartData";
+import { TrendsPage } from "@/components/trends/TrendsPage";
+import { getShootChartData } from "@/server/getShootChartData";
 import { auth } from "@/lib/auth";
 
 export default async function Trends() {

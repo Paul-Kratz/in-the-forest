@@ -2,9 +2,9 @@ import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import Resend from "next-auth/providers/resend";
 import { createAuthAdapter } from "./authAdapter";
-import { db } from "./db";
+import { db } from "@/db/client";
 import { authPages, isPublicAuthPath } from "./authPages";
-import { sendSignInEmail } from "./email/sendSignInEmail";
+import { sendSignInEmail } from "@/lib/email/sendSignInEmail";
 
 declare module "next-auth" {
   interface User {

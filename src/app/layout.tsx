@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { OfflineSessionGuard } from "@/hooks/useScoringAccess";
+import { OfflineSessionGuard } from "@/offline/useScoringAccess";
 import { SessionProvider } from "next-auth/react";
 import "@radix-ui/themes/styles.css";
 import "./globals.css";
-import { ScorebookProviders } from "@/contexts/ScorebookProviders";
-import { ShootProvider } from "@/contexts/ShootContext";
+import { ScorebookProviders } from "@/components/shared/ScorebookProviders";
+import { ShootProvider } from "@/components/shoot/ShootContext";
 
 import { KeyboardViewport } from "@/components/shared/KeyboardViewport";
 

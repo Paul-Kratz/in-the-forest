@@ -1,7 +1,7 @@
-import { SetupPage } from "@/components/pages/SetupPage";
-import { ACTIVE_SHOOT_COOKIE } from "@/constants";
-import { getResumableShootId } from "@/functions/getShoot";
-import { listUsers } from "@/functions/users";
+import { SetupPage } from "@/components/setup/SetupPage";
+import { ACTIVE_SHOOT_COOKIE } from "@/lib/runtimeConfig";
+import { getResumableShootId } from "@/server/getShoot";
+import { listUsers } from "@/server/users";
 import { auth } from "@/lib/auth";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";

@@ -4,9 +4,9 @@ import type { ReactNode } from "react";
 import { useGetParticipatedShoots } from "./queries";
 import { createTestShootData } from "@/testFixtures/shoot";
 import Cookies from "js-cookie";
-import { ACTIVE_SHOOT_COOKIE } from "@/constants";
+import { ACTIVE_SHOOT_COOKIE } from "@/lib/runtimeConfig";
 
-jest.mock("@/functions/localDb", () => ({
+jest.mock("@/offline/scoreQueue", () => ({
   hasPendingScores: jest.fn().mockResolvedValue(false),
   withShootLock: jest.fn(async (_shootId, run) => run()),
 }));

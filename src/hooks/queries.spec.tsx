@@ -1,13 +1,13 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { getLocalShoot, hasPendingScores, saveLocalShoot, ScoreQueueError, withShootLock } from "@/functions/localDb";
-import { forgetOfflineShoot, offlineRevision } from "@/functions/offlineAccess";
+import { getLocalShoot, hasPendingScores, saveLocalShoot, ScoreQueueError, withShootLock } from "@/offline/scoreQueue";
+import { forgetOfflineShoot, offlineRevision } from "@/offline/offlineAccess";
 import { queryClient } from "@/lib/queryClient";
 import { useDeleteShoot, useGetShoot, useUpdateShoot } from "./queries";
 
-jest.mock("@/functions/localDb", () => ({
-  ...jest.requireActual("@/functions/localDb"),
+jest.mock("@/offline/scoreQueue", () => ({
+  ...jest.requireActual("@/offline/scoreQueue"),
   getLocalShoot: jest.fn(),
   saveLocalShoot: jest.fn(),
   hasPendingScores: jest.fn().mockResolvedValue(false),

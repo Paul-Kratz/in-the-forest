@@ -3,14 +3,14 @@ jest.mock("@/lib/auth", () => ({
     user: { id: "1", name: "Test", email: "test@test.com" },
   }),
 }));
-jest.mock("@/functions/users", () => ({
+jest.mock("@/server/users", () => ({
   listUsers: jest.fn().mockResolvedValue({
     users: [{ id: "2", name: "Teammate" }],
     companions: [{ id: "2", name: "Teammate", sharedShoots: 2 }],
   }),
 }));
 const mockCookieGet = jest.fn();
-jest.mock("@/functions/getShoot", () => ({
+jest.mock("@/server/getShoot", () => ({
   getResumableShootId: jest.fn().mockResolvedValue("shoot-123"),
 }));
 
@@ -25,13 +25,13 @@ const mockSetupPage = jest.fn((props: unknown) => {
   return <div data-testid="setup-page" />;
 });
 
-jest.mock("@/components/pages/SetupPage", () => ({
+jest.mock("@/components/setup/SetupPage", () => ({
   SetupPage: (props: unknown) => mockSetupPage(props),
 }));
 
 import Home from "./page";
-import { listUsers } from "@/functions/users";
-import { getResumableShootId } from "@/functions/getShoot";
+import { listUsers } from "@/server/users";
+import { getResumableShootId } from "@/server/getShoot";
 
 describe("Home Page", () => {
   beforeEach(() => {

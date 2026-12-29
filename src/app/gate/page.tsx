@@ -1,4 +1,4 @@
-import { GateCode } from "@/components/shared/GateCode";
+import { GateCode } from "@/components/login/GateCode";
 
 export default function GatePage() {
   return <GateCode />;

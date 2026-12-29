@@ -1,6 +1,6 @@
-import { MAX_GUEST_NAME_LENGTH } from "@/helpers/participantDisplay";
-import { deleteUserAccount } from "@/functions/deleteUserAccount";
-import { updateUserName } from "@/functions/users";
+import { MAX_GUEST_NAME_LENGTH } from "@/lib/participantDisplay";
+import { deleteUserAccount } from "@/server/deleteUserAccount";
+import { updateUserName } from "@/server/users";
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 

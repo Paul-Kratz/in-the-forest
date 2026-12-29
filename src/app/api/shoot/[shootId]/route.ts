@@ -1,5 +1,5 @@
-import { getShootWithAccess } from "@/functions/getShoot";
-import { isValidObjectId } from "@/helpers/isValidObjectId";
+import { getShootWithAccess } from "@/server/getShoot";
+import { isValidObjectId } from "@/lib/isValidObjectId";
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 

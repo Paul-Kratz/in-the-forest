@@ -1,4 +1,4 @@
-import { getParticipatedShoots } from "@/functions/getParticipatedShoots";
+import { getParticipatedShoots } from "@/server/getParticipatedShoots";
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 

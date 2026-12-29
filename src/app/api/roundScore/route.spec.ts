@@ -2,7 +2,7 @@ const mockAuth = jest.fn();
 const mockUpdateRound = jest.fn();
 
 jest.mock("@/lib/auth", () => ({ auth: mockAuth }));
-jest.mock("@/functions/updateRound", () => ({ updateRound: mockUpdateRound }));
+jest.mock("@/server/updateRound", () => ({ updateRound: mockUpdateRound }));
 
 import { PATCH } from "./route";
 

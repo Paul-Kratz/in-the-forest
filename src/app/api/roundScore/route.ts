@@ -1,5 +1,5 @@
-import { updateRound } from "@/functions/updateRound";
-import { isValidObjectId } from "@/helpers/isValidObjectId";
+import { updateRound } from "@/server/updateRound";
+import { isValidObjectId } from "@/lib/isValidObjectId";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 

@@ -1,4 +1,4 @@
-import { ShootPage } from "@/components/pages/ShootPage";
+import { ShootPage } from "@/components/shoot/ShootPage";
 import { auth } from "@/lib/auth";
 import { IUser } from "@/models";
 

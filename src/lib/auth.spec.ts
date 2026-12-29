@@ -3,14 +3,14 @@ import type { NextRequest } from "next/server";
 import type { Session } from "next-auth";
 import Resend from "next-auth/providers/resend";
 import { createAuthAdapter } from "./authAdapter";
-import { db } from "./db";
-import { sendSignInEmail } from "./email/sendSignInEmail";
+import { db } from "@/db/client";
+import { sendSignInEmail } from "@/lib/email/sendSignInEmail";
 
 jest.mock("next-auth", () => ({ __esModule: true, default: jest.fn(() => ({})) }));
 jest.mock("next-auth/providers/google", () => ({ __esModule: true, default: jest.fn() }));
 jest.mock("next-auth/providers/resend", () => ({ __esModule: true, default: jest.fn() }));
 jest.mock("./authAdapter", () => ({ createAuthAdapter: jest.fn(() => ({})) }));
-jest.mock("./db", () => ({ db: {} }));
+jest.mock("@/db/client", () => ({ db: {} }));
 
 import "./auth";
 

@@ -1,4 +1,4 @@
-import { HistoryPage } from "@/components/pages/HistoryPage";
+import { HistoryPage } from "@/components/history/HistoryPage";
 import { auth } from "@/lib/auth";
 
 export default async function History() {

@@ -5,7 +5,7 @@ jest.mock("@/lib/auth", () => ({
   auth: mockAuth,
 }));
 
-jest.mock("@/functions/getShoot", () => ({
+jest.mock("@/server/getShoot", () => ({
   getShootWithAccess: mockGetShootWithAccess,
 }));
 

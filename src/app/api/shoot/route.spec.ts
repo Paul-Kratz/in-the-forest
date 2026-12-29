@@ -7,19 +7,19 @@ jest.mock("@/lib/auth", () => ({
   auth: mockAuth,
 }));
 
-jest.mock("@/functions/createNewShoot", () => ({
+jest.mock("@/server/createNewShoot", () => ({
   createNewShoot: mockCreateNewShoot,
 }));
 
-jest.mock("@/functions/updateShoot", () => ({
+jest.mock("@/server/updateShoot", () => ({
   updateShoot: mockUpdateShoot,
 }));
 
-jest.mock("@/functions/deleteShoot", () => ({
+jest.mock("@/server/deleteShoot", () => ({
   deleteShoot: mockDeleteShoot,
 }));
 
-import { ShootValidationError } from "@/helpers/shootParticipantInput";
+import { ShootValidationError } from "@/server/shootParticipantInput";
 import { DELETE, PATCH, POST } from "./route";
 
 describe("/api/shoot", () => {

@@ -4,7 +4,7 @@ jest.mock("@/lib/auth", () => ({
   }),
 }));
 
-jest.mock("@/components/pages/ShootPage", () => ({
+jest.mock("@/components/shoot/ShootPage", () => ({
   ShootPage: ({
     currentStation,
     shootId,

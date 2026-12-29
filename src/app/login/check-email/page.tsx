@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CheckEmail } from "@/components/pages/login/CheckEmail";
+import { CheckEmail } from "@/components/login/CheckEmail";
 
 export const metadata: Metadata = { title: "Check your email · In the Forest" };
 

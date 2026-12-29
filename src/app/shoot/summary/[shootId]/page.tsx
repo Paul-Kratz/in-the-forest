@@ -1,5 +1,5 @@
-import { SummaryPage } from "@/components/pages/SummaryPage";
-import { getShootWithAccess } from "@/functions/getShoot";
+import { SummaryPage } from "@/components/summary/SummaryPage";
+import { getShootWithAccess } from "@/server/getShoot";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 
