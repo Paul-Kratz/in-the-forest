@@ -5,13 +5,22 @@ rounds in History and Trends.
 
 ## Local development
 
-Use Node 24 and Yarn. In `.env.local`, configure the app's pooled `DATABASE_URL`,
-`AUTH_SECRET` and a four-digit `SITE_GATE_CODE`. Google sign-in uses
+Use Node 24 and Yarn. In `.env.local`, configure the app's pooled `DATABASE_URL`
+and `AUTH_SECRET`. Google sign-in uses
 `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`. Email sign-in uses `AUTH_RESEND_KEY`
 and a verified sender in `AUTH_EMAIL`.
 
 With the database schema in place, run `yarn install --frozen-lockfile` and
-`yarn dev`, then open [localhost:3000](http://localhost:3000).
+`yarn dev:local`, then open [localhost:3000](http://localhost:3000).
+This binds to localhost and uses Cloudflare's public Turnstile test keys.
+Sign-in emails and Google authentication still use your configured providers.
+
+For `yarn dev` and production, set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` before
+building and `TURNSTILE_SECRET_KEY` on the server. Allow the site's hostname
+in the Cloudflare widget. Both login methods require a verified `login` action.
+Email requests are limited to three outstanding links per address issued
+within the last 15 minutes.
+
 Run `yarn lint`, `yarn test --runInBand` and `yarn build` to check changes.
 The database tests run locally in PGlite.
 

@@ -14,7 +14,7 @@ export function safeCallbackPath(value: string | undefined, origin: string) {
     const url = new URL(value, origin);
     if (
       url.origin !== origin || url.username || url.password ||
-      /^\/(login|gate|api\/auth)(\/|$)/.test(url.pathname)
+      /^\/(login|api\/auth)(\/|$)/.test(url.pathname)
     ) return "/";
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {
@@ -33,6 +33,8 @@ export function authErrorMessage(error?: string | null) {
   switch (error) {
     case "OAuthAccountNotLinked":
       return "This email already has an account. Please use the same sign-in method you used before.";
+    case "Turnstile":
+      return "We couldn’t verify your browser. Please try again.";
     case "Verification":
       return "That sign-in link has expired or has already been used. Please request a new one.";
     case "AccessDenied":

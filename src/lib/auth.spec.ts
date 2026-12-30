@@ -4,11 +4,13 @@ import type { Session } from "next-auth";
 import Resend from "next-auth/providers/resend";
 import { createAuthAdapter } from "./authAdapter";
 import { db } from "@/db/client";
+import { canSendSignInLink } from "./email/signInLimit";
 import { sendSignInEmail } from "@/lib/email/sendSignInEmail";
 
 jest.mock("next-auth", () => ({ __esModule: true, default: jest.fn(() => ({})) }));
 jest.mock("next-auth/providers/google", () => ({ __esModule: true, default: jest.fn() }));
 jest.mock("next-auth/providers/resend", () => ({ __esModule: true, default: jest.fn() }));
+jest.mock("./email/signInLimit", () => ({ canSendSignInLink: jest.fn(), linkLifetimeSeconds: 86400 }));
 jest.mock("./authAdapter", () => ({ createAuthAdapter: jest.fn(() => ({})) }));
 jest.mock("@/db/client", () => ({ db: {} }));
 
@@ -59,6 +61,7 @@ it("logs the authentication error type without its message or details", () => {
 it("wires the branded email sender into the existing Resend provider", () => {
   expect(Resend).toHaveBeenCalledWith({
     from: process.env.AUTH_EMAIL,
+    maxAge: 86400,
     sendVerificationRequest: sendSignInEmail,
   });
 });
@@ -104,4 +107,16 @@ it.each([
 
 it("allows a valid signed-in archer", async () => {
   expect(await authorize({ user: { id: "archer-1" }, expires: "2099-01-01" })).toBe(true);
+});
+
+it("checks email limits only when requesting a link, never on redemption or Google sign-in", async () => {
+  const signIn = config.callbacks!.signIn!;
+  const user = { id: "1", email: "archer@example.com" };
+  const request = { user, account: null, email: { verificationRequest: true as const } };
+  jest.mocked(canSendSignInLink).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  expect(await signIn(request)).toBe(false);
+  expect(canSendSignInLink).toHaveBeenCalledWith(user.email);
+  expect(await signIn(request)).toBe(true);
+  expect(await signIn({ user, account: null })).toBe(true);
+  expect(canSendSignInLink).toHaveBeenCalledTimes(2);
 });

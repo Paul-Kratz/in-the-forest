@@ -4,6 +4,7 @@ import Resend from "next-auth/providers/resend";
 import { createAuthAdapter } from "./authAdapter";
 import { db } from "@/db/client";
 import { authPages, isPublicAuthPath } from "./authPages";
+import { canSendSignInLink, linkLifetimeSeconds } from "./email/signInLimit";
 import { sendSignInEmail } from "@/lib/email/sendSignInEmail";
 
 declare module "next-auth" {
@@ -24,10 +25,15 @@ export const { handlers, auth } = NextAuth({
   trustHost: true,
   providers: [Google, Resend({
     from: process.env.AUTH_EMAIL,
+    maxAge: linkLifetimeSeconds,
     sendVerificationRequest: sendSignInEmail,
   })],
   pages: authPages,
   callbacks: {
+    async signIn({ email, user }) {
+      if (!email?.verificationRequest) return true;
+      return user.email ? canSendSignInLink(user.email) : false;
+    },
     session({ session, user }) {
       return {
         user: {

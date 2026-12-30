@@ -1,4 +1,4 @@
 export const ACTIVE_SHOOT_COOKIE = "active_shoot";
-export const GATE_CODE_COOKIE = "x-gate-code";
 
-export const getSiteGateCode = () => process.env.SITE_GATE_CODE?.trim() || null;
+export const turnstileTestMode =
+  process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_TURNSTILE_TEST === "1";

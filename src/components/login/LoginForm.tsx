@@ -1,11 +1,13 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
+import type { TurnstileInstance } from "@marsidev/react-turnstile";
 import { Button, TextField } from "@radix-ui/themes";
 import { ArrowRight } from "lucide-react";
 import { scorebookStyles } from "@/components/shared/scorebookTheme";
 import { AuthScreen } from "./AuthScreen";
 import { GoogleIcon } from "./GoogleIcon";
+import { Turnstile } from "./Turnstile";
 
 type LoginResult = { error: string } | void;
 
@@ -15,32 +17,37 @@ export function LoginForm({
   onEmail,
 }: {
   initialError?: string;
-  onGoogle: () => Promise<LoginResult>;
-  onEmail: (email: string) => Promise<LoginResult>;
+  onGoogle: (turnstileToken: string) => Promise<LoginResult>;
+  onEmail: (email: string, turnstileToken: string) => Promise<LoginResult>;
 }) {
   const [email, setEmail] = useState("");
   const [pending, setPending] = useState<"google" | "email" | null>(null);
   const [error, setError] = useState(initialError);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const turnstile = useRef<TurnstileInstance>(null);
   const inputId = useId();
   const errorId = `${inputId}-error`;
 
+  function recover(errorMessage: string) {
+    setError(errorMessage);
+    setPending(null);
+    setTurnstileToken(null);
+    turnstile.current?.reset();
+  }
+
   async function submit(method: "google" | "email") {
-    if (pending) return;
+    if (pending || !turnstileToken) return;
     setError(undefined);
     setPending(method);
     try {
       const result = await (method === "google"
-        ? onGoogle()
-        : onEmail(email.trim()));
-      if (result?.error) {
-        setError(result.error);
-        setPending(null);
-      }
+        ? onGoogle(turnstileToken)
+        : onEmail(email.trim(), turnstileToken));
+      if (result?.error) recover(result.error);
     } catch {
-      setError(
+      recover(
         "We couldn’t connect. Please check your connection and try again.",
       );
-      setPending(null);
     }
   }
 
@@ -65,10 +72,11 @@ export function LoginForm({
             {error}
           </p>
         )}
+        <Turnstile ref={turnstile} onTokenChange={setTurnstileToken} />
         <Button
           type="button"
           size="3"
-          disabled={Boolean(pending)}
+          disabled={Boolean(pending) || !turnstileToken}
           onClick={() => void submit("google")}
           className={`${scorebookStyles.secondaryButton} min-h-12! w-full!`}
         >
@@ -124,7 +132,7 @@ export function LoginForm({
           <Button
             size="3"
             type="submit"
-            disabled={!email.trim() || Boolean(pending)}
+            disabled={!email.trim() || Boolean(pending) || !turnstileToken}
             className={`${scorebookStyles.primaryButton} min-h-12! w-full!`}
           >
             {pending === "email" ? (
