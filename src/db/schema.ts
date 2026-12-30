@@ -2,15 +2,12 @@ import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
   check,
-  customType,
   doublePrecision,
   index,
   integer,
   boolean,
-  pgSchema,
   pgSequence,
   pgTable,
-  primaryKey,
   text,
   timestamp,
   unique,
@@ -149,29 +146,3 @@ export const scores = pgTable(
     unique().on(t.participantId, t.position),
   ],
 );
-
-// Outside the runtime role's public schema. Preserve superseded Mongo records verbatim.
-export const archive = pgSchema("mongo_archive");
-const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
-export const legacyDocuments = archive.table(
-  "documents",
-  {
-    collection: text("collection").notNull(),
-    id: text("id").notNull(),
-    bson: bytea("bson").notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.collection, t.id] })],
-);
-
-export const importState = archive.table("import_state", {
-  id: text("id").primaryKey(),
-  digest: text("digest").notNull(),
-  legacyNumbering: boolean("legacy_numbering").notNull().default(false),
-});
-
-// Keep import reservations across source deletions and pre-cutover refreshes.
-export const importedUserNumbers = archive.table("user_numbers", {
-  userId: text("user_id").primaryKey(),
-  userNumber: integer("user_number").notNull().unique(),
-  backfilled: boolean("backfilled").notNull().default(false),
-});

@@ -12,7 +12,7 @@ export async function resetDb() {
     await migrate(db, { migrationsFolder: "drizzle" });
     migrated = true;
   }
-  await client.exec("TRUNCATE users, shoots, verification_tokens, mongo_archive.documents, mongo_archive.import_state, mongo_archive.user_numbers RESTART IDENTITY CASCADE");
+  await client.exec("TRUNCATE users, shoots, verification_tokens RESTART IDENTITY CASCADE");
 }
 
 export async function closeDb() {

@@ -10,6 +10,7 @@ if (url && (!URL.canParse(url) || new URL(url).hostname.includes("-pooler."))) {
 export default defineConfig({
   dialect: "postgresql",
   schema: "./src/db/schema.ts",
+  schemaFilter: ["public"],
   out: "./drizzle",
   ...(url && { dbCredentials: { url } }),
 });
