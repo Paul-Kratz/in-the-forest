@@ -1,16 +1,17 @@
-import { participants, scores, shoots, users } from "@/db/schema";
+import { shoots, users, type StoredParticipant } from "@/db/schema";
 import { getParticipantStats, getShootStats } from "@/lib/scoreStats";
 import { db } from "@/db/client";
-import { asc, desc, eq, type SQL } from "drizzle-orm";
+import { desc, inArray, sql, type SQL } from "drizzle-orm";
 
-type ParticipantRow = typeof participants.$inferSelect;
-type ScoreRow = typeof scores.$inferSelect;
+export function hasParticipant(userId: string) {
+  return sql`${shoots.participants} @> ${JSON.stringify([{ userId }])}::jsonb`;
+}
+
 type ParticipantUser = string | { id: string; name: string | null } | null;
 
 export function toParticipant<User extends ParticipantUser>(
-  row: ParticipantRow,
+  row: StoredParticipant,
   user: User,
-  participantScores: ScoreRow[],
 ) {
   return {
     id: row.id,
@@ -19,10 +20,8 @@ export function toParticipant<User extends ParticipantUser>(
     guestNameNormalized: row.guestNameNormalized,
     pegColor: row.pegColor,
     joinedAt: row.joinedAt,
-    scores: participantScores.map(({ id, roundNumber, score, scoredAt }) => ({
-      id, roundNumber, score, scoredAt,
-    })),
-    ...getParticipantStats(participantScores),
+    scores: row.scores,
+    ...getParticipantStats(row.scores),
   };
 }
 
@@ -50,58 +49,22 @@ export function toShoot<User extends ParticipantUser>(
 }
 
 export async function readShoots(condition: SQL) {
-  const rows = await db
-    .select({
-      shoot: shoots,
-      participant: participants,
-      score: scores,
-      user: { id: users.id, name: users.name },
-    })
-    .from(shoots)
-    .leftJoin(participants, eq(shoots.id, participants.shootId))
-    .leftJoin(scores, eq(participants.id, scores.participantId))
-    .leftJoin(users, eq(participants.userId, users.id))
+  const rows = await db.select().from(shoots)
     .where(condition)
-    .orderBy(
-      desc(shoots.createdAt),
-      desc(shoots.id),
-      asc(participants.position),
-      asc(scores.position),
-    );
+    .orderBy(desc(shoots.createdAt), desc(shoots.id));
 
-  const grouped = new Map<string, {
-    shoot: typeof shoots.$inferSelect;
-    participants: Map<string, {
-      participant: ParticipantRow;
-      user: { id: string; name: string | null } | null;
-      scores: ScoreRow[];
-    }>;
-  }>();
-
-  for (const { shoot, participant, score, user } of rows) {
-    let group = grouped.get(shoot.id);
-    if (!group) {
-      group = { shoot, participants: new Map() };
-      grouped.set(shoot.id, group);
+  const ids = new Set<string>();
+  for (const shoot of rows) {
+    for (const { userId } of shoot.participants) {
+      if (userId) ids.add(userId);
     }
-
-    if (!participant) continue;
-
-    let participantGroup = group.participants.get(participant.id);
-    if (!participantGroup) {
-      participantGroup = { participant, user, scores: [] };
-      group.participants.set(participant.id, participantGroup);
-    }
-
-    if (score) participantGroup.scores.push(score);
   }
+  const archers = await db.select({ id: users.id, name: users.name })
+    .from(users)
+    .where(inArray(users.id, [...ids]));
+  const byId = new Map(archers.map(user => [user.id, user]));
 
-  return Array.from(grouped.values(), ({ shoot, participants }) =>
-    toShoot(
-      shoot,
-      Array.from(participants.values(), ({ participant, user, scores }) =>
-        toParticipant(participant, user, scores),
-      ),
-    ),
-  );
+  return rows.map(shoot => toShoot(shoot, shoot.participants.map(p =>
+    toParticipant(p, p.userId ? byId.get(p.userId) ?? null : null),
+  )));
 }

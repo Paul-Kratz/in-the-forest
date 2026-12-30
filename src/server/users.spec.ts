@@ -1,6 +1,6 @@
 /** @jest-environment node */
 
-import { participants, shoots, users } from "@/db/schema";
+import { newId, shoots, users } from "@/db/schema";
 import { closeDb, db, resetDb } from "@/db/testDb";
 import { listUsers } from "./users";
 
@@ -8,6 +8,16 @@ jest.mock("@/db/client", () => jest.requireActual("@/db/testDb"));
 
 beforeEach(resetDb);
 afterAll(closeDb);
+
+const participant = (userId: string | null) => ({
+  id: newId(),
+  userId,
+  guestName: userId ? null : "Guest",
+  guestNameNormalized: userId ? null : "guest",
+  pegColor: null,
+  joinedAt: "2024-01-01T00:00:00.000Z",
+  scores: [],
+});
 
 it("ranks registered companions by shared shoots without including profile photos", async () => {
   const [me, alex, robin, other] = await db
@@ -20,22 +30,10 @@ it("ranks registered companions by shared shoots without including profile photo
     ])
     .returning();
   const club = { clubId: "carrowmore", totalStations: 18 };
-  const [first, second, tracked] = await db
-    .insert(shoots)
-    .values([
-      { ...club, createdBy: me.id },
-      { ...club, createdBy: robin.id },
-      { ...club, createdBy: me.id },
-    ])
-    .returning();
-  await db.insert(participants).values([
-    { shootId: first.id, position: 0, userId: me.id },
-    { shootId: first.id, position: 1, userId: alex.id },
-    { shootId: first.id, position: 2, userId: robin.id },
-    { shootId: first.id, position: 3, guestName: "Guest" },
-    { shootId: second.id, position: 0, userId: robin.id },
-    { shootId: second.id, position: 1, userId: me.id },
-    { shootId: tracked.id, position: 0, userId: other.id },
+  await db.insert(shoots).values([
+    { ...club, createdBy: me.id, participants: [me.id, alex.id, robin.id, null].map(participant) },
+    { ...club, createdBy: robin.id, participants: [robin.id, me.id].map(participant) },
+    { ...club, createdBy: me.id, participants: [participant(other.id)] },
   ]);
 
   const result = await listUsers(me.id);
@@ -69,13 +67,12 @@ it("limits suggestions to five and breaks ties by member number", async () => {
     .values([1, 7, 6, 5, 4, 3, 2].map((userNumber) => ({ userNumber })))
     .returning();
   const [me] = archers;
-  const [shoot] = await db
-    .insert(shoots)
-    .values({ createdBy: me.id, clubId: "carrowmore", totalStations: 18 })
-    .returning();
-  await db.insert(participants).values(
-    archers.map(({ id }, position) => ({ shootId: shoot.id, userId: id, position })),
-  );
+  await db.insert(shoots).values({
+    createdBy: me.id,
+    clubId: "carrowmore",
+    totalStations: 18,
+    participants: archers.map(({ id }) => participant(id)),
+  });
 
   const { companions } = await listUsers(me.id);
   expect(companions.map((user) => user.userNumber)).toEqual([2, 3, 4, 5, 6]);

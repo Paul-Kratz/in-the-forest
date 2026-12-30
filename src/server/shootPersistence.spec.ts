@@ -3,7 +3,7 @@
 jest.mock("@/db/client", () => jest.requireActual("@/db/testDb"));
 
 import { CLUBS, getClubPegColors } from "@/clubs";
-import { participants, scores, shoots, users } from "@/db/schema";
+import { shoots, users, type StoredParticipant } from "@/db/schema";
 import { closeDb, db, resetDb } from "@/db/testDb";
 import { formatResponse } from "./formatResponse";
 import type { IShootDenormalized } from "@/models";
@@ -17,6 +17,7 @@ import { getShootChartData } from "./getShootChartData";
 import { readShoots } from "./shootData";
 import { updateRound } from "./updateRound";
 import { updateShoot } from "./updateShoot";
+import { updateUserName } from "./users";
 
 const creatorId = "507f1f77bcf86cd799439001";
 const archerId = "507f1f77bcf86cd79943900a";
@@ -36,6 +37,13 @@ async function readStoredShoot({ shootId }: { shootId: string }) {
 const scoreMutation = (expectedVersion: number, createdAt = Date.now()) => ({
   mutationId: randomUUID(), expectedVersion, createdAt,
 });
+
+async function changeRoster(shootId: string, change: (roster: StoredParticipant[]) => void) {
+  const [shoot] = await db.select({ participants: shoots.participants }).from(shoots).where(eq(shoots.id, shootId));
+  const roster = shoot.participants;
+  change(roster);
+  await db.update(shoots).set({ participants: roster }).where(eq(shoots.id, shootId));
+}
 
 beforeEach(async () => {
   await resetDb();
@@ -137,6 +145,14 @@ describe("createNewShoot", () => {
 });
 
 describe("shoot reads", () => {
+  it("shows a renamed registered archer through the current user profile", async () => {
+    const shoot = await create({ participants: [{ userId: archerId }] });
+    expect(await updateUserName(archerId, "Renamed Archer")).toEqual({ id: archerId, name: "Renamed Archer" });
+
+    const saved = await readStoredShoot({ shootId: shoot.id });
+    expect(saved?.participants[0].user).toEqual({ id: archerId, name: "Renamed Archer" });
+  });
+
   it("offers Resume only to the owner of an existing unfinished shoot", async () => {
     const { id } = await create({ participants: [{ userId: archerId }] });
     expect(await getResumableShootId(id, creatorId)).toBe(id);
@@ -189,8 +205,8 @@ describe("shoot reads", () => {
   });
 
   it("lets the creator read a shoot when they are absent from its participants", async () => {
-    const { id, participants: [archer, creator] } = await create({ participants: [{ userId: archerId }] });
-    await db.delete(participants).where(eq(participants.id, creator.id));
+    const { id, participants: [archer] } = await create({ participants: [{ userId: archerId }] });
+    await changeRoster(id, roster => { roster.splice(1, 1); });
 
     expect(await getShootWithAccess({ shootId: id, userId: creatorId })).toMatchObject({
       createdBy: creatorId,
@@ -261,8 +277,9 @@ describe("shoot reads", () => {
     const last = first.scores[first.scores.length - 1];
 
     // Imported scores may be sparse or ordered independently of the round number.
-    await db.delete(scores).where(eq(scores.id, first.scores[0].id!));
-    await db.update(scores).set({ position: 0 }).where(eq(scores.id, last.id!));
+    await changeRoster(shoot.id, roster => {
+      roster[0].scores = [roster[0].scores[roster[0].scores.length - 1], ...roster[0].scores.slice(1, -1)];
+    });
 
     const fetched = await readStoredShoot({ shootId: shoot.id.toUpperCase() });
     expect(fetched?.participants.map(({ id }) => id)).toEqual(shoot.participants.map(({ id }) => id));
@@ -298,7 +315,9 @@ describe("shoot writes", () => {
     const [creator, guest] = shoot.participants;
     const target = { shootId: shoot.id, userId: creatorId };
     const earlier = new Date("2024-02-01");
-    await db.update(scores).set({ score: 10, scoredAt: earlier }).where(eq(scores.id, guest.scores[0].id!));
+    await changeRoster(shoot.id, roster => {
+      roster[1].scores[0] = { ...roster[1].scores[0], score: 10, scoredAt: earlier.toISOString() };
+    });
 
     const round = { ...target, participantId: creator.id, roundNumber: 2 };
     const firstMutation = scoreMutation(0);
@@ -395,7 +414,9 @@ describe("shoot writes", () => {
   it("rejects out-of-scope scores without modifying any shoot", async () => {
     const shoot = await create();
     const otherShoot = await create();
-    await db.delete(scores).where(eq(scores.id, shoot.participants[0].scores[1].id!));
+    await changeRoster(shoot.id, roster => {
+      roster[0].scores = roster[0].scores.filter(({ roundNumber }) => roundNumber !== 2);
+    });
     const target = {
       shootId: shoot.id,
       userId: creatorId,
@@ -420,7 +441,29 @@ describe("shoot writes", () => {
     expect(await readStoredShoot({ shootId: otherShoot.id })).toMatchObject({ scoredCount: 0 });
   });
 
-  it("deletes only the creator's shoot and cascades to its participants and scores", async () => {
+  it("edits a present station while preserving a sparse roster score array", async () => {
+    const shoot = await create();
+    await changeRoster(shoot.id, roster => {
+      roster[0].scores = roster[0].scores.filter(({ roundNumber }) => roundNumber !== 2);
+    });
+    const request = {
+      shootId: shoot.id,
+      userId: creatorId,
+      participantId: shoot.participants[0].id,
+      roundNumber: 3,
+      score: 9.5,
+      ...scoreMutation(0),
+    };
+
+    await expect(updateRound(request)).resolves.toEqual({ mutationId: request.mutationId, version: 1 });
+    expect((await readStoredShoot(request))?.participants[0].scores).toEqual([
+      { id: shoot.participants[0].scores[0].id, roundNumber: 1, score: null, scoredAt: null },
+      { id: shoot.participants[0].scores[2].id, roundNumber: 3, score: 9.5, scoredAt: expect.any(String) },
+      ...shoot.participants[0].scores.slice(3),
+    ]);
+  });
+
+  it("deletes only the creator's shoot and its stored roster", async () => {
     const shoot = await create();
     const target = { shootId: shoot.id, userId: creatorId, expectedVersion: 0 };
 
@@ -429,14 +472,18 @@ describe("shoot writes", () => {
     expect(await deleteShoot(target)).toBe("deleted");
     expect(await deleteShoot(target)).toBe("not-found");
     expect(await readStoredShoot(target)).toBeNull();
-    expect(await db.select().from(participants)).toEqual([]);
-    expect(await db.select().from(scores)).toEqual([]);
+    expect(await db.select().from(shoots)).toEqual([]);
   });
 
   it("prevents a deleted creator from writing to a retained shared shoot", async () => {
     const shoot = await create({ participants: [{ userId: archerId }] });
     const formerCreator = shoot.participants.find(({ user }) => user === creatorId)!;
-    await db.update(participants).set({ userId: null, guestName: "Former creator" }).where(eq(participants.id, formerCreator.id));
+    await changeRoster(shoot.id, roster => {
+      const participant = roster.find(({ id }) => id === formerCreator.id)!;
+      participant.userId = null;
+      participant.guestName = "Former creator";
+      participant.guestNameNormalized = "former creator";
+    });
     await db.delete(users).where(eq(users.id, creatorId));
     const target = { shootId: shoot.id, userId: creatorId, expectedVersion: 0 };
 

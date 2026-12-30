@@ -1,6 +1,7 @@
-import { participants, users } from "@/db/schema";
+import { shoots, users } from "@/db/schema";
 import { db } from "@/db/client";
-import { and, asc, count, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, ne, sql } from "drizzle-orm";
+import { hasParticipant } from "./shootData";
 
 const publicUserFields = {
   id: users.id,
@@ -8,11 +9,6 @@ const publicUserFields = {
 };
 
 const frequentCompanions = async (userId: string) => {
-  const myShoots = db
-    .select({ shootId: participants.shootId })
-    .from(participants)
-    .where(eq(participants.userId, userId));
-
   const sharedShoots = count();
 
   return db
@@ -21,9 +17,10 @@ const frequentCompanions = async (userId: string) => {
       userNumber: users.userNumber,
       sharedShoots,
     })
-    .from(participants)
-    .innerJoin(users, eq(users.id, participants.userId))
-    .where(and(inArray(participants.shootId, myShoots), ne(users.id, userId)))
+    .from(shoots)
+    .crossJoin(sql`jsonb_array_elements(${shoots.participants}) as participant`)
+    .innerJoin(users, eq(users.id, sql`participant->>'userId'`))
+    .where(and(hasParticipant(userId), ne(users.id, userId)))
     .groupBy(users.id)
     .orderBy(desc(sharedShoots), asc(users.userNumber))
     .limit(5);

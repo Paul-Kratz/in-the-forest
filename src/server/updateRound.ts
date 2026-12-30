@@ -1,6 +1,6 @@
-import { participants, scores, shoots } from "@/db/schema";
+import { shoots } from "@/db/schema";
 import { db } from "@/db/client";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { lockOwnedShoot } from "./lockOwnedShoot";
 
 export const updateRound = async ({
@@ -30,16 +30,9 @@ export const updateRound = async ({
       return null;
     }
 
-    const [target] = await tx
-      .select({ id: scores.id })
-      .from(scores)
-      .innerJoin(participants, eq(participants.id, scores.participantId))
-      .where(and(
-        eq(participants.id, participantId.toLowerCase()),
-        eq(participants.shootId, shoot.id),
-        eq(scores.roundNumber, roundNumber),
-      ));
-    if (!target) return null;
+    const participant = shoot.participants.find(p => p.id === participantId.toLowerCase());
+    const station = participant?.scores.find(s => s.roundNumber === roundNumber);
+    if (!station) return null;
 
     const version = expectedVersion + 1;
     if (shoot.lastMutationId === mutationId) {
@@ -47,13 +40,16 @@ export const updateRound = async ({
     }
     if (shoot.version !== expectedVersion) return "conflict" as const;
 
-    await tx
-      .update(scores)
-      .set({ score, scoredAt: score === null ? null : new Date(createdAt) })
-      .where(eq(scores.id, target.id));
+    station.score = score;
+    station.scoredAt = score === null ? null : new Date(createdAt).toISOString();
     await tx
       .update(shoots)
-      .set({ updatedAt: new Date(), version, lastMutationId: mutationId })
+      .set({
+        participants: shoot.participants,
+        updatedAt: new Date(),
+        version,
+        lastMutationId: mutationId,
+      })
       .where(eq(shoots.id, shoot.id));
 
     return { mutationId, version };

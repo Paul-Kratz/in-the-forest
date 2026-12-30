@@ -1,7 +1,8 @@
-import { participants, shoots, users, verificationTokens } from "@/db/schema";
+import { shoots, users, verificationTokens } from "@/db/schema";
 import { normalizeParticipantName } from "@/lib/participantDisplay";
 import { db } from "@/db/client";
-import { and, eq, exists, inArray, isNull, ne, notExists, or, sql } from "drizzle-orm";
+import { eq, or } from "drizzle-orm";
+import { hasParticipant } from "./shootData";
 
 const FALLBACK_GUEST_NAME = "Deleted archer";
 
@@ -15,62 +16,39 @@ export async function deleteUserAccount(userId: string) {
 
     if (!user) throw new Error("User not found");
 
-    const userParticipates = tx
-      .select({ id: participants.id })
-      .from(participants)
-      .where(and(eq(participants.shootId, shoots.id), eq(participants.userId, userId)));
-
     const affectedShoots = await tx
-      .select({ id: shoots.id })
+      .select()
       .from(shoots)
-      .where(or(eq(shoots.createdBy, userId), exists(userParticipates)))
+      .where(or(eq(shoots.createdBy, userId), hasParticipant(userId)))
       .orderBy(shoots.id)
       .for("update");
 
     let deletedShoots = 0;
     let anonymizedShoots = 0;
 
-    if (affectedShoots.length) {
-      const shootIds = affectedShoots.map(({ id }) => id);
-      const otherParticipants = tx
-        .select({ id: participants.id })
-        .from(participants)
-        .where(and(
-          eq(participants.shootId, shoots.id),
-          or(isNull(participants.userId), ne(participants.userId, userId)),
-        ));
-
-      // Only remove shoots the archer owned and where nobody else took part.
-      const deleted = await tx
-        .delete(shoots)
-        .where(and(
-          inArray(shoots.id, shootIds),
-          eq(shoots.createdBy, userId),
-          notExists(otherParticipants),
-        ))
-        .returning({ id: shoots.id });
-      deletedShoots = deleted.length;
-
-      // Keep participant IDs and score rows intact for the rest of the group.
-      const guestName = user.name?.trim() || FALLBACK_GUEST_NAME;
-      const anonymized = await tx
-        .update(participants)
-        .set({
-          userId: null,
-          guestName,
-          guestNameNormalized: normalizeParticipantName(guestName),
-        })
-        .where(and(inArray(participants.shootId, shootIds), eq(participants.userId, userId)))
-        .returning({ shootId: participants.shootId });
-
-      const anonymizedIds = [...new Set(anonymized.map(({ shootId }) => shootId))];
-      anonymizedShoots = anonymizedIds.length;
-      if (anonymizedShoots) {
-        await tx
-          .update(shoots)
-          .set({ updatedAt: new Date(), version: sql`${shoots.version} + 1`, lastMutationId: null })
-          .where(inArray(shoots.id, anonymizedIds));
+    const guestName = user.name?.trim() || FALLBACK_GUEST_NAME;
+    for (const shoot of affectedShoots) {
+      if (shoot.createdBy === userId && shoot.participants.every(p => p.userId === userId)) {
+        await tx.delete(shoots).where(eq(shoots.id, shoot.id));
+        deletedShoots++;
+        continue;
       }
+
+      const participant = shoot.participants.find(p => p.userId === userId);
+      if (!participant) continue;
+      participant.userId = null;
+      participant.guestName = guestName;
+      participant.guestNameNormalized = normalizeParticipantName(guestName);
+
+      await tx.update(shoots)
+        .set({
+          participants: shoot.participants,
+          version: shoot.version + 1,
+          lastMutationId: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(shoots.id, shoot.id));
+      anonymizedShoots++;
     }
 
     if (user.email) {

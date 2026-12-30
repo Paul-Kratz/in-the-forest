@@ -5,6 +5,7 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   boolean,
   pgSequence,
   pgTable,
@@ -83,6 +84,21 @@ export const verificationTokens = pgTable(
   (t) => [unique().on(t.identifier, t.token)],
 );
 
+export type StoredParticipant = {
+  id: string;
+  userId: string | null;
+  guestName: string | null;
+  guestNameNormalized: string | null;
+  pegColor: string | null;
+  joinedAt: string;
+  scores: {
+    id: string;
+    roundNumber: number;
+    score: number | null;
+    scoredAt: string | null;
+  }[];
+};
+
 export const shoots = pgTable(
   "shoots",
   {
@@ -94,6 +110,7 @@ export const shoots = pgTable(
     createdBy: text("created_by").notNull(),
     clubId: text("club_id").notNull(),
     totalStations: integer("total_stations").notNull(),
+    participants: jsonb("participants").$type<StoredParticipant[]>().notNull(),
     completed: boolean("completed").notNull().default(false),
     notes: text("notes"),
     createdAt: instant("created_at").notNull().defaultNow(),
@@ -103,6 +120,7 @@ export const shoots = pgTable(
   (t) => [index().on(t.createdBy, t.createdAt)],
 );
 
+// Keep the pre-cutover tables in Drizzle until the rollback window closes.
 export const participants = pgTable(
   "shoot_participants",
   {
@@ -111,7 +129,7 @@ export const participants = pgTable(
       .notNull()
       .references(() => shoots.id, { onDelete: "cascade" }),
     position: integer("position").notNull(),
-    userId: text("user_id").references(() => users.id),
+    userId: text("user_id"),
     guestName: text("guest_name"),
     guestNameNormalized: text("guest_name_normalized"),
     pegColor: text("peg_color"),

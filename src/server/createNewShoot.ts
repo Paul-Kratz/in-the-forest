@@ -1,11 +1,5 @@
 import { CLUBS, getClubPegColors } from "@/clubs";
-import {
-  newId,
-  participants as shootParticipants,
-  scores,
-  shoots,
-  users,
-} from "@/db/schema";
+import { newId, shoots, users } from "@/db/schema";
 import { formatResponse } from "./formatResponse";
 import {
   participantPegColor,
@@ -20,9 +14,6 @@ import { db } from "@/db/client";
 import type { IShootDenormalized, ShootParticipantInput } from "@/models";
 import { asc, inArray } from "drizzle-orm";
 import { toParticipant, toShoot } from "./shootData";
-
-// Limit the parameters in each statement while keeping the shoot atomic.
-const INSERT_BATCH_SIZE = 1000;
 
 function prepareParticipants(
   creatorId: string,
@@ -100,18 +91,15 @@ export const createNewShoot = async ({
     }
 
     const now = new Date();
-    const [shoot] = await tx
-      .insert(shoots)
-      .values({
-        createdBy: userId,
-        clubId,
-        totalStations: clubData.totalStations,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
+    const ids = new Set<string>();
+    function cardId() {
+      const id = newId();
+      if (ids.has(id)) throw new Error("Duplicate scorecard ID");
+      ids.add(id);
+      return id;
+    }
 
-    const participantRows = [
+    const roster = [
       ...Array.from(members, ([userId, pegColor]) => ({
         userId,
         guestName: null,
@@ -119,41 +107,29 @@ export const createNewShoot = async ({
         pegColor,
       })),
       ...guests.map(guest => ({ userId: null, ...guest })),
-    ].map((participant, position) => ({
+    ].map(participant => ({
       ...participant,
-      id: newId(),
-      shootId: shoot.id,
-      joinedAt: now,
-      position,
-    }));
-    for (let offset = 0; offset < participantRows.length; offset += INSERT_BATCH_SIZE) {
-      await tx.insert(shootParticipants).values(
-        participantRows.slice(offset, offset + INSERT_BATCH_SIZE),
-      );
-    }
-
-    const scoresByParticipant = participantRows.map(({ id }) =>
-      Array.from({ length: clubData.totalStations }, (_, position) => ({
-        id: newId(),
-        participantId: id,
-        roundNumber: position + 1,
+      id: cardId(),
+      joinedAt: now.toISOString(),
+      scores: Array.from({ length: clubData.totalStations }, (_, index) => ({
+        id: cardId(),
+        roundNumber: index + 1,
         score: null,
         scoredAt: null,
-        position,
       })),
-    );
-    const scoreRows = scoresByParticipant.flat();
-    for (let offset = 0; offset < scoreRows.length; offset += INSERT_BATCH_SIZE) {
-      await tx.insert(scores).values(scoreRows.slice(offset, offset + INSERT_BATCH_SIZE));
-    }
+    }));
+
+    const [shoot] = await tx.insert(shoots).values({
+      createdBy: userId,
+      clubId,
+      totalStations: clubData.totalStations,
+      participants: roster,
+      createdAt: now,
+      updatedAt: now,
+    }).returning();
 
     return formatResponse<IShootDenormalized>(
-      toShoot(
-        shoot,
-        participantRows.map((participant, position) =>
-          toParticipant(participant, participant.userId, scoresByParticipant[position]),
-        ),
-      ),
+      toShoot(shoot, roster.map(p => toParticipant(p, p.userId))),
     );
   });
 };

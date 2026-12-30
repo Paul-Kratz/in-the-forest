@@ -19,13 +19,7 @@ export async function lockOwnedShoot(
   if (!user) return null;
 
   const [shoot] = await tx
-    .select({
-      id: shoots.id,
-      version: shoots.version,
-      completed: shoots.completed,
-      totalStations: shoots.totalStations,
-      lastMutationId: shoots.lastMutationId,
-    })
+    .select()
     .from(shoots)
     .where(and(eq(shoots.id, shootId.toLowerCase()), eq(shoots.createdBy, userId)))
     .for("update");
