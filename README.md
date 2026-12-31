@@ -27,7 +27,7 @@ The database tests run locally in PGlite.
 ## Database
 
 The app uses Drizzle and Postgres. Set the server-only `DATABASE_URL` to a pooled
-connection for a role scoped to the seven public application tables. Keep the
+connection for a role scoped to the five public application tables. Keep the
 owner's direct `DATABASE_URL_UNPOOLED` in the migration and backup environment.
 The application role must have no access to `mongo_archive`.
 

@@ -74,4 +74,12 @@ it("migrates ordered scorecards without invalidating a pending retry", async () 
   expect(await local.pendingScores.count()).toBe(0);
   expect((await local.shoots.get("card"))?.shoot.__v).toBe(5);
   expect(await cards()).toEqual(beforeRetry);
+
+  await migrate("0005_retire_score_tables");
+  const retiredTables = await db.$client.query<{ scores: string | null; participants: string | null }>(`
+    SELECT to_regclass('public.scores') AS scores,
+      to_regclass('public.shoot_participants') AS participants
+  `);
+  expect(retiredTables.rows[0]).toEqual({ scores: null, participants: null });
+  expect(await cards()).toEqual(beforeRetry);
 });

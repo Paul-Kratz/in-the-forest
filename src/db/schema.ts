@@ -1,8 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
-  check,
-  doublePrecision,
   index,
   integer,
   jsonb,
@@ -118,49 +116,4 @@ export const shoots = pgTable(
     completedAt: instant("completed_at"),
   },
   (t) => [index().on(t.createdBy, t.createdAt)],
-);
-
-// Keep the pre-cutover tables in Drizzle until the rollback window closes.
-export const participants = pgTable(
-  "shoot_participants",
-  {
-    id: id(),
-    shootId: text("shoot_id")
-      .notNull()
-      .references(() => shoots.id, { onDelete: "cascade" }),
-    position: integer("position").notNull(),
-    userId: text("user_id"),
-    guestName: text("guest_name"),
-    guestNameNormalized: text("guest_name_normalized"),
-    pegColor: text("peg_color"),
-    joinedAt: instant("joined_at").notNull().defaultNow(),
-  },
-  (t) => [
-    unique().on(t.shootId, t.position),
-    unique().on(t.shootId, t.userId),
-    index().on(t.userId),
-    check(
-      "participant_identity",
-      sql`(${t.userId} is null and nullif(trim(${t.guestName}), '') is not null)
-    or (${t.userId} is not null and ${t.guestName} is null)`,
-    ),
-  ],
-);
-
-export const scores = pgTable(
-  "scores",
-  {
-    id: id(),
-    participantId: text("participant_id")
-      .notNull()
-      .references(() => participants.id, { onDelete: "cascade" }),
-    position: integer("position").notNull(),
-    roundNumber: integer("round_number").notNull(),
-    score: doublePrecision("score"),
-    scoredAt: instant("scored_at"),
-  },
-  (t) => [
-    unique().on(t.participantId, t.roundNumber),
-    unique().on(t.participantId, t.position),
-  ],
 );
