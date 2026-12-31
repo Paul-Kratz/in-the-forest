@@ -3,33 +3,33 @@ import { isParticipantUser } from "@/lib/shootScoreVisibility";
 
 type DateLike = Date | string | null | undefined;
 
-export interface IDenormalizedScore {
+export interface IScore {
   id?: string;
   roundNumber: number;
   score: number | null;
   scoredAt?: DateLike;
 }
 
-export interface IDenormalizedParticipantUserInfo {
+export interface IParticipantUserInfo {
   id?: string;
   email?: string | null;
   name?: string | null;
 }
 
-export interface IDenormalizedParticipant {
+export interface IParticipant {
   id: string;
-  user?: string | null | IDenormalizedParticipantUserInfo;
+  user?: string | null | IParticipantUserInfo;
   guestName?: string | null;
   guestNameNormalized?: string | null;
   pegColor?: string | null;
   joinedAt: DateLike;
-  scores: IDenormalizedScore[];
+  scores: IScore[];
   scoreDetailsVisible?: boolean;
   totalScore: number;
   scoredCount: number;
 }
 
-export interface IShootDenormalized {
+export interface IShoot {
   id: string;
   __v: number;
   schemaVersion: number;
@@ -45,14 +45,19 @@ export interface IShootDenormalized {
   participantCount: number;
   scoredCount: number;
   totalScoreSlots: number;
-  participants: IDenormalizedParticipant[];
+  participants: IParticipant[];
 }
 
-export function participantView(participant: IDenormalizedParticipant, currentUserId: string) {
+export function participantView(
+  participant: IParticipant,
+  currentUserId: string,
+) {
   const { guestName, user, scores } = participant;
   const isCurrentUser = isParticipantUser(participant, currentUserId);
   const profile = typeof user === "object" && user ? user : {};
-  const displayName = guestName?.trim() || getRegisteredParticipantDisplayName(profile, isCurrentUser);
+  const displayName =
+    guestName?.trim() ||
+    getRegisteredParticipantDisplayName(profile, isCurrentUser);
   const scoreDetailsVisible = participant.scoreDetailsVisible !== false;
 
   return {
@@ -70,8 +75,13 @@ export function participantView(participant: IDenormalizedParticipant, currentUs
 
 export type ShootParticipant = ReturnType<typeof participantView>;
 
-export function scoreAt(participant: Pick<IDenormalizedParticipant, "scores">, station: number) {
-  return participant.scores.find(row => row.roundNumber === station)?.score ?? null;
+export function scoreAt(
+  participant: Pick<IParticipant, "scores">,
+  station: number,
+) {
+  return (
+    participant.scores.find((row) => row.roundNumber === station)?.score ?? null
+  );
 }
 
 export type ClubData = {

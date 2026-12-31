@@ -1,6 +1,6 @@
-import type { IDenormalizedParticipant, IDenormalizedScore } from "@/models";
+import type { IParticipant, IScore } from "@/models";
 
-export function getParticipantStats(scores: IDenormalizedScore[]) {
+export function getParticipantStats(scores: IScore[]) {
   let totalScore = 0;
   let scoredCount = 0;
 
@@ -13,7 +13,7 @@ export function getParticipantStats(scores: IDenormalizedScore[]) {
   return { totalScore, scoredCount };
 }
 
-export function getShootStats(participants: IDenormalizedParticipant[]) {
+export function getShootStats(participants: IParticipant[]) {
   let firstScoredAt: Date | null = null;
   let scoredCount = 0;
 

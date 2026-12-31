@@ -1,5 +1,5 @@
 import { getParticipantStats, getShootStats } from "@/lib/scoreStats";
-import type { IShootDenormalized } from "@/models";
+import type { IShoot } from "@/models";
 
 export interface ScoreEdit {
   participantId: string;
@@ -8,11 +8,15 @@ export interface ScoreEdit {
   createdAt: number;
 }
 
-export function applyScore(shoot: IShootDenormalized, edit: ScoreEdit): IShootDenormalized {
-  const participant = shoot.participants.find((p) => p.id === edit.participantId);
+export function applyScore(shoot: IShoot, edit: ScoreEdit): IShoot {
+  const participant = shoot.participants.find(
+    (p) => p.id === edit.participantId,
+  );
   if (!participant) return shoot;
 
-  const index = participant.scores.findIndex((s) => s.roundNumber === edit.roundNumber);
+  const index = participant.scores.findIndex(
+    (s) => s.roundNumber === edit.roundNumber,
+  );
   if (index === -1) return shoot;
 
   const scores = [...participant.scores];
@@ -23,7 +27,9 @@ export function applyScore(shoot: IShootDenormalized, edit: ScoreEdit): IShootDe
   };
 
   const updated = { ...participant, scores, ...getParticipantStats(scores) };
-  const participants = shoot.participants.map((p) => p === participant ? updated : p);
+  const participants = shoot.participants.map((p) =>
+    p === participant ? updated : p,
+  );
 
   return { ...shoot, participants, ...getShootStats(participants) };
 }

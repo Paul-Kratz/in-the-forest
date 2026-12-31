@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ShootProvider, useShootContext } from "./ShootContext";
-import { participantView, type IDenormalizedParticipant } from "@/models";
+import { participantView, type IParticipant } from "@/models";
 import { ParticipantSelector } from "./ParticipantSelector";
 
-const participantData: IDenormalizedParticipant[] = [
+const participantData: IParticipant[] = [
   {
     id: "participant-1",
     user: {
@@ -28,14 +28,20 @@ participantData.push({
   totalScore: 40,
 });
 
-const participants = participantData.map(
-  (participant) => participantView(participant, "user-1"),
+const participants = participantData.map((participant) =>
+  participantView(participant, "user-1"),
 );
 
 function ShowScoresToggle() {
   const { showScores, setShowScores } = useShootContext();
-  return <input type="checkbox" aria-label="Show Scores" checked={showScores}
-    onChange={event => setShowScores(event.target.checked)} />;
+  return (
+    <input
+      type="checkbox"
+      aria-label="Show Scores"
+      checked={showScores}
+      onChange={(event) => setShowScores(event.target.checked)}
+    />
+  );
 }
 
 const renderParticipantSelector = () =>
@@ -55,19 +61,27 @@ describe("ParticipantSelector score visibility", () => {
   it("hides totals by default without hiding the station result", () => {
     renderParticipantSelector();
 
-    expect(screen.getByRole("checkbox", { name: "Show Scores" })).not.toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: "Show Scores" }),
+    ).not.toBeChecked();
     expect(screen.queryByText("Total")).not.toBeInTheDocument();
     expect(screen.queryByText("24")).not.toBeInTheDocument();
     expect(screen.queryByText("40")).not.toBeInTheDocument();
     expect(screen.queryByText("-")).not.toBeInTheDocument();
-    expect(within(screen.getByRole("button", { name: "Select Alice (you)" })).getByText("8")).toBeInTheDocument();
+    expect(
+      within(
+        screen.getByRole("button", { name: "Select Alice (you)" }),
+      ).getByText("8"),
+    ).toBeInTheDocument();
   });
 
   it("contains no duplicate name heading or scored wording", () => {
     renderParticipantSelector();
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
     expect(screen.queryByText(/scored/i)).not.toBeInTheDocument();
-    expect(within(screen.getByRole("button", { name: "Select Bob" })).getByText("0")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("button", { name: "Select Bob" })).getByText("0"),
+    ).toBeInTheDocument();
   });
 
   it("reveals the total when enabled and removes it when disabled again", () => {
@@ -76,7 +90,9 @@ describe("ParticipantSelector score visibility", () => {
 
     fireEvent.click(toggle);
     expect(toggle).toBeChecked();
-    const aliceCard = within(screen.getByRole("button", { name: "Select Alice (you)" }));
+    const aliceCard = within(
+      screen.getByRole("button", { name: "Select Alice (you)" }),
+    );
     const bobCard = within(screen.getByRole("button", { name: "Select Bob" }));
     expect(aliceCard.getByText("Total")).toBeInTheDocument();
     expect(aliceCard.getByText("24")).toBeInTheDocument();
@@ -90,6 +106,10 @@ describe("ParticipantSelector score visibility", () => {
     expect(screen.queryByText("24")).not.toBeInTheDocument();
     expect(screen.queryByText("40")).not.toBeInTheDocument();
     expect(screen.queryByText("-")).not.toBeInTheDocument();
-    expect(within(screen.getByRole("button", { name: "Select Alice (you)" })).getByText("8")).toBeInTheDocument();
+    expect(
+      within(
+        screen.getByRole("button", { name: "Select Alice (you)" }),
+      ).getByText("8"),
+    ).toBeInTheDocument();
   });
 });

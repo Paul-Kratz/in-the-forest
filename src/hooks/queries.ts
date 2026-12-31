@@ -1,8 +1,19 @@
 import { ACTIVE_SHOOT_COOKIE } from "@/lib/runtimeConfig";
-import { getLocalShoot, hasPendingScores, saveLocalShoot, ScoreQueueError, withShootLock } from "@/offline/scoreQueue";
-import { clearFinishedShoot, forgetOfflineShoot, offlineRevision, restoreOfflineShoot } from "@/offline/offlineAccess";
+import {
+  getLocalShoot,
+  hasPendingScores,
+  saveLocalShoot,
+  ScoreQueueError,
+  withShootLock,
+} from "@/offline/scoreQueue";
+import {
+  clearFinishedShoot,
+  forgetOfflineShoot,
+  offlineRevision,
+  restoreOfflineShoot,
+} from "@/offline/offlineAccess";
 import { queryClient } from "@/lib/queryClient";
-import type { IShootDenormalized } from "@/models";
+import type { IShoot } from "@/models";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Cookies from "js-cookie";
 
@@ -21,7 +32,10 @@ export const useGetShoot = (
       const revision = offlineRevision(id);
       let response: Response;
       try {
-        response = await fetch(`/api/shoot/${id}`, { signal, cache: "no-store" });
+        response = await fetch(`/api/shoot/${id}`, {
+          signal,
+          cache: "no-store",
+        });
       } catch (error) {
         if (signal.aborted) throw error;
         const local = await restoreOfflineShoot(id, userId);
@@ -29,13 +43,17 @@ export const useGetShoot = (
         return { shoot: local.shoot, local, offline: true };
       }
       if (!response.ok || response.redirected) {
-        if (response.redirected || [401, 403, 404].includes(response.status)) forgetOfflineShoot(id);
+        if (response.redirected || [401, 403, 404].includes(response.status))
+          forgetOfflineShoot(id);
         throw new Error("Error retrieving shoot data");
       }
 
-      const shoot = (await response.json()) as IShootDenormalized;
+      const shoot = (await response.json()) as IShoot;
 
-      if (shoot.createdBy !== userId || response.headers.get("X-Score-Sync") !== "1") {
+      if (
+        shoot.createdBy !== userId ||
+        response.headers.get("X-Score-Sync") !== "1"
+      ) {
         forgetOfflineShoot(id);
         return { shoot, local: null };
       }
@@ -44,7 +62,9 @@ export const useGetShoot = (
         if (shoot.completed) {
           forgetOfflineShoot(id);
           // A different device may have finished while this one was offline.
-          const local = await hasPendingScores(shoot.id) ? await getLocalShoot(shoot.id, userId) : null;
+          const local = (await hasPendingScores(shoot.id))
+            ? await getLocalShoot(shoot.id, userId)
+            : null;
           if (!local) await clearFinishedShoot(id);
           return { shoot, local: local ?? null };
         }
@@ -52,8 +72,12 @@ export const useGetShoot = (
           id: shoot.id,
           userId,
           shoot,
-          currentStation: Number.isSafeInteger(currentStation) && currentStation >= 1 &&
-            currentStation <= shoot.totalStations ? currentStation : 1,
+          currentStation:
+            Number.isSafeInteger(currentStation) &&
+            currentStation >= 1 &&
+            currentStation <= shoot.totalStations
+              ? currentStation
+              : 1,
           selectedParticipantId: null,
           syncVersion: 1,
         });
@@ -82,10 +106,14 @@ function clearShootCache(shootId: string) {
 // Recheck at submit time, even if a dialog was opened before the last edit.
 async function requireEmptyQueue(shootId: string) {
   const pending = await hasPendingScores(shootId).catch(() => {
-    throw new ScoreQueueError("Couldn’t check for unsynced scores on this device. Please try again.");
+    throw new ScoreQueueError(
+      "Couldn’t check for unsynced scores on this device. Please try again.",
+    );
   });
   if (pending) {
-    throw new ScoreQueueError("This shoot has pending scores saved only on this device.");
+    throw new ScoreQueueError(
+      "This shoot has pending scores saved only on this device.",
+    );
   }
 }
 
@@ -112,7 +140,9 @@ export const useUpdateShoot = () => {
       });
       if (!response.ok) {
         if (response.status === 409) {
-          throw new ScoreQueueError("This shoot changed on the server. Reload it before saving your changes.");
+          throw new ScoreQueueError(
+            "This shoot changed on the server. Reload it before saving your changes.",
+          );
         }
         throw new Error("Error updating shoot data");
       }
@@ -159,18 +189,29 @@ export const useDeleteAccount = () => {
 
 export function useDeleteShoot() {
   return useMutation({
-    mutationFn: async ({ shootId, expectedVersion }: { shootId: string; expectedVersion: number }) => {
+    mutationFn: async ({
+      shootId,
+      expectedVersion,
+    }: {
+      shootId: string;
+      expectedVersion: number;
+    }) => {
       return await withShootLock(shootId, async () => {
         await requireEmptyQueue(shootId);
-        const response = await fetch(`/api/shoot?shootId=${shootId}&expectedVersion=${expectedVersion}`, {
-          method: "DELETE",
-          headers: {
-            "Content-Type": "application/json",
+        const response = await fetch(
+          `/api/shoot?shootId=${shootId}&expectedVersion=${expectedVersion}`,
+          {
+            method: "DELETE",
+            headers: {
+              "Content-Type": "application/json",
+            },
           },
-        });
+        );
         if (!response.ok) {
           if (response.status === 409) {
-            throw new ScoreQueueError("This shoot changed on the server. Reload it before deleting it.");
+            throw new ScoreQueueError(
+              "This shoot changed on the server. Reload it before deleting it.",
+            );
           }
           throw new Error("Error deleting shoot");
         }
@@ -191,7 +232,7 @@ export function useDeleteShoot() {
 export function useGetParticipatedShoots(currentUserId: string) {
   return useQuery({
     queryKey: ["participatedShoots", currentUserId],
-    queryFn: async (): Promise<IShootDenormalized[]> => {
+    queryFn: async (): Promise<IShoot[]> => {
       const response = await fetch("/api/shoot/participated");
       if (!response.ok) throw new Error("Error retrieving participated shoots");
       return response.json();

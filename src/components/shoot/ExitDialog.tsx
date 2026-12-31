@@ -1,7 +1,7 @@
 "use client";
 import { useUpdateShoot } from "@/hooks/queries";
 import { ScoreQueueError } from "@/offline/scoreQueue";
-import type { IShootDenormalized } from "@/models";
+import type { IShoot } from "@/models";
 import { Button, Dialog, TextArea } from "@radix-ui/themes";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,12 +10,15 @@ import { ACTIVE_SHOOT_COOKIE } from "@/lib/runtimeConfig";
 import { CLUBS } from "@/clubs";
 import { ForestLoader } from "@/components/shared/ForestLoader";
 import { X } from "lucide-react";
-import { scorebookStyles, scorebookTheme } from "@/components/shared/scorebookTheme";
+import {
+  scorebookStyles,
+  scorebookTheme,
+} from "@/components/shared/scorebookTheme";
 
 type ExitDialogProps = {
   isShootFinished?: boolean;
   disableSave?: boolean;
-  shoot: IShootDenormalized;
+  shoot: IShoot;
   triggerComponent?: React.ReactNode;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -34,7 +37,9 @@ export const ExitDialog = ({
   // An untouched field must never replace a newer note with a cached value.
   const [notesDraft, setNotesDraft] = useState<string>();
   const [isOpen, setIsOpen] = useState(defaultOpen);
-  const [openedAt, setOpenedAt] = useState<Date | null>(() => defaultOpen ? new Date() : null);
+  const [openedAt, setOpenedAt] = useState<Date | null>(() =>
+    defaultOpen ? new Date() : null,
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const { mutateAsync } = useUpdateShoot();
@@ -75,9 +80,11 @@ export const ExitDialog = ({
       onOpenChange?.(false);
       router.push("/");
     } catch (error) {
-      setSaveError(error instanceof ScoreQueueError
-        ? error.message
-        : "The shoot could not be saved. Check your connection and try again.");
+      setSaveError(
+        error instanceof ScoreQueueError
+          ? error.message
+          : "The shoot could not be saved. Check your connection and try again.",
+      );
     } finally {
       setIsSaving(false);
     }
@@ -99,22 +106,52 @@ export const ExitDialog = ({
       }}
     >
       {triggerComponent && <Dialog.Trigger>{triggerComponent}</Dialog.Trigger>}
-      <Dialog.Content style={scorebookTheme} className={scorebookStyles.dialog} maxWidth="420px" onCloseAutoFocus={onCloseAutoFocus ? (event) => { event.preventDefault(); onCloseAutoFocus(); } : undefined}>
+      <Dialog.Content
+        style={scorebookTheme}
+        className={scorebookStyles.dialog}
+        maxWidth="420px"
+        onCloseAutoFocus={
+          onCloseAutoFocus
+            ? (event) => {
+                event.preventDefault();
+                onCloseAutoFocus();
+              }
+            : undefined
+        }
+      >
         <div className={scorebookStyles.dialogHeader}>
-          <Dialog.Title className={scorebookStyles.dialogTitle}>{dialogTitle}</Dialog.Title>
+          <Dialog.Title className={scorebookStyles.dialogTitle}>
+            {dialogTitle}
+          </Dialog.Title>
           <Dialog.Close>
-            <Button aria-label="Close" disabled={isSaving} variant="ghost" className={scorebookStyles.closeButton}><X aria-hidden="true" className="h-5 w-5" /></Button>
+            <Button
+              aria-label="Close"
+              disabled={isSaving}
+              variant="ghost"
+              className={scorebookStyles.closeButton}
+            >
+              <X aria-hidden="true" className="h-5 w-5" />
+            </Button>
           </Dialog.Close>
         </div>
         <Dialog.Description className={scorebookStyles.description}>
-          {isShootFinished ? "Save your notes and finish this shoot." : "Save your notes and leave scoring. You can return to this shoot later."}
+          {isShootFinished
+            ? "Save your notes and finish this shoot."
+            : "Save your notes and leave scoring. You can return to this shoot later."}
         </Dialog.Description>
         <dl className="my-5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 border-y border-border py-3 text-sm">
-          <dt className="text-muted-foreground">Club</dt><dd className="text-right">{clubName}</dd>
-          <dt className="text-muted-foreground">Duration</dt><dd className="text-right tabular-nums">{shootLength}</dd>
+          <dt className="text-muted-foreground">Club</dt>
+          <dd className="text-right">{clubName}</dd>
+          <dt className="text-muted-foreground">Duration</dt>
+          <dd className="text-right tabular-nums">{shootLength}</dd>
         </dl>
         <label className="block">
-          <span className="mb-2 block text-sm font-semibold">Notes <span className="font-normal text-muted-foreground">(optional)</span></span>
+          <span className="mb-2 block text-sm font-semibold">
+            Notes{" "}
+            <span className="font-normal text-muted-foreground">
+              (optional)
+            </span>
+          </span>
           <TextArea
             size="3"
             value={notesDraft ?? shoot.notes ?? ""}
@@ -124,11 +161,31 @@ export const ExitDialog = ({
             onChange={(event) => setNotesDraft(event.target.value)}
           />
         </label>
-        {saveError && <p role="alert" className="mt-4 text-sm text-red-800">{saveError}</p>}
+        {saveError && (
+          <p role="alert" className="mt-4 text-sm text-red-800">
+            {saveError}
+          </p>
+        )}
         <div className="mt-6 grid grid-cols-2 gap-3">
-          <Dialog.Close><Button variant="surface" disabled={isSaving} className={scorebookStyles.secondaryButton}>Cancel</Button></Dialog.Close>
-          <Button onClick={saveShoot} disabled={isSaving || disableSave} className={scorebookStyles.primaryButton}>
-            {isSaving ? <ForestLoader label="Saving shoot" size="sm" tone="light" /> : actionLabel}
+          <Dialog.Close>
+            <Button
+              variant="surface"
+              disabled={isSaving}
+              className={scorebookStyles.secondaryButton}
+            >
+              Cancel
+            </Button>
+          </Dialog.Close>
+          <Button
+            onClick={saveShoot}
+            disabled={isSaving || disableSave}
+            className={scorebookStyles.primaryButton}
+          >
+            {isSaving ? (
+              <ForestLoader label="Saving shoot" size="sm" tone="light" />
+            ) : (
+              actionLabel
+            )}
           </Button>
         </div>
       </Dialog.Content>

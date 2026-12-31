@@ -1,6 +1,6 @@
 "use client";
 
-import { type IShootDenormalized, participantView } from "@/models";
+import { type IShoot, participantView } from "@/models";
 import { ArrowLeft, ChevronDown, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -19,18 +19,19 @@ export const SummaryPage = ({
   shootInfo: shoot,
 }: {
   currentUserId: string;
-  shootInfo: IShootDenormalized;
+  shootInfo: IShoot;
 }) => {
   const router = useRouter();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const { mutateAsync: deleteShoot, isPending: isDeleting } = useDeleteShoot();
   const isOwner = shoot.createdBy === currentUserId;
-  const participants = shoot.participants.map(p => participantView(p, currentUserId));
+  const participants = shoot.participants.map((p) =>
+    participantView(p, currentUserId),
+  );
   const detailedParticipants = participants.filter(
     (participant) =>
-      participant.scoreDetailsVisible &&
-      (isOwner || participant.isCurrentUser),
+      participant.scoreDetailsVisible && (isOwner || participant.isCurrentUser),
   );
 
   const handleDelete = async () => {

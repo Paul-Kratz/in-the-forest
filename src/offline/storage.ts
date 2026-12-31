@@ -1,10 +1,10 @@
 import Dexie, { type EntityTable } from "dexie";
-import type { IShootDenormalized } from "@/models";
+import type { IShoot } from "@/models";
 
 export interface LocalShoot {
   id: string;
   userId: string;
-  shoot: IShootDenormalized;
+  shoot: IShoot;
   currentStation: number;
   selectedParticipantId: string | null;
   // Absent on cards saved before the server enforced score revisions.

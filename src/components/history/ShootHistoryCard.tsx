@@ -2,13 +2,13 @@
 
 import { CLUBS } from "@/clubs";
 import { isParticipantUser } from "@/lib/shootScoreVisibility";
-import type { IShootDenormalized } from "@/models";
+import type { IShoot } from "@/models";
 import { ChevronRight } from "lucide-react";
 import { formatShootDate } from "@/lib/formatShootDate";
 
 type ShootHistoryCardProps = {
   onOpenSummary: (shootId: string) => void;
-  shoot: IShootDenormalized;
+  shoot: IShoot;
   currentUserId: string;
 };
 
@@ -17,19 +17,30 @@ export function ShootHistoryCard({
   shoot,
   currentUserId,
 }: ShootHistoryCardProps) {
-  const userParticipant = shoot.participants.find(p => isParticipantUser(p, currentUserId));
+  const userParticipant = shoot.participants.find((p) =>
+    isParticipantUser(p, currentUserId),
+  );
   const metricLabel = userParticipant ? "Your score" : "Top score";
   const metricValue =
-    userParticipant?.totalScore ?? (shoot.participants.length
-      ? Math.max(...shoot.participants.map(p => p.totalScore))
+    userParticipant?.totalScore ??
+    (shoot.participants.length
+      ? Math.max(...shoot.participants.map((p) => p.totalScore))
       : "—");
   const clubName = CLUBS[shoot.clubId]?.name ?? shoot.clubId;
   const date = formatShootDate(shoot.createdAt);
 
   return (
     <li className="relative pb-5 pl-5 last:pb-0 sm:pl-7">
-      <span aria-hidden="true" className="absolute top-0.5 -left-2 h-4 w-4 rounded-full border-2 border-background bg-primary ring-4 ring-background" />
-      <time dateTime={date.dateTime} className="mb-1 block text-sm leading-5 text-muted-foreground">{date.label}</time>
+      <span
+        aria-hidden="true"
+        className="absolute top-0.5 -left-2 h-4 w-4 rounded-full border-2 border-background bg-primary ring-4 ring-background"
+      />
+      <time
+        dateTime={date.dateTime}
+        className="mb-1 block text-sm leading-5 text-muted-foreground"
+      >
+        {date.label}
+      </time>
       <article className="border-b border-border pb-1">
         <button
           type="button"

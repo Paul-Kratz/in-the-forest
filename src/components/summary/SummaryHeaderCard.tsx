@@ -1,22 +1,32 @@
 import { CLUBS } from "@/clubs";
-import type { IShootDenormalized } from "@/models";
+import type { IShoot } from "@/models";
 import { formatShootDate } from "@/lib/formatShootDate";
 
-export function SummaryHeaderCard({ isOwner, shootInfo }: {
+export function SummaryHeaderCard({
+  isOwner,
+  shootInfo,
+}: {
   isOwner: boolean;
-  shootInfo: IShootDenormalized;
+  shootInfo: IShoot;
 }) {
   const status = shootInfo.completed
     ? "Complete"
-    : shootInfo.scoredCount === shootInfo.totalScoreSlots && shootInfo.participants.length > 0
+    : shootInfo.scoredCount === shootInfo.totalScoreSlots &&
+        shootInfo.participants.length > 0
       ? "All scored"
       : "In progress";
 
   return (
     <div className="mt-4 space-y-2 text-sm leading-relaxed text-muted-foreground">
-      <p className="font-semibold text-foreground">{CLUBS[shootInfo.clubId]?.name ?? shootInfo.clubId}</p>
+      <p className="font-semibold text-foreground">
+        {CLUBS[shootInfo.clubId]?.name ?? shootInfo.clubId}
+      </p>
       <p>{formatShootDate(shootInfo.createdAt).label}</p>
-      <p>{status} · {shootInfo.totalStations} stations · {shootInfo.participants.length} {shootInfo.participants.length === 1 ? "archer" : "archers"}</p>
+      <p>
+        {status} · {shootInfo.totalStations} stations ·{" "}
+        {shootInfo.participants.length}{" "}
+        {shootInfo.participants.length === 1 ? "archer" : "archers"}
+      </p>
       {isOwner && <p>Tracked by you</p>}
       {shootInfo.notes?.trim() && (
         <div className="mt-4 border-l-2 border-border pl-3">

@@ -1,6 +1,6 @@
 import { localDb, type LocalShoot, type PendingScore } from "./storage";
 import { applyScore } from "./applyScore";
-import { scoreAt, type IDenormalizedParticipant } from "@/models";
+import { scoreAt, type IParticipant } from "@/models";
 
 type LocalScoreInput = Pick<
   PendingScore,
@@ -10,23 +10,40 @@ type LocalScoreInput = Pick<
 export class ScoreQueueError extends Error {}
 export class ScoringBusy extends ScoreQueueError {}
 
-export function withOwnerLock<T>(userId: string, run: () => Promise<T>, signal?: AbortSignal) {
+export function withOwnerLock<T>(
+  userId: string,
+  run: () => Promise<T>,
+  signal?: AbortSignal,
+) {
   return withLock(`archery-owner:${userId}`, run, signal);
 }
 
-export function withShootLock<T>(shootId: string, run: () => Promise<T>, signal?: AbortSignal) {
+export function withShootLock<T>(
+  shootId: string,
+  run: () => Promise<T>,
+  signal?: AbortSignal,
+) {
   return withLock(`archery-score:${shootId.toLowerCase()}`, run, signal);
 }
 
-async function withLock<T>(name: string, run: () => Promise<T>, signal?: AbortSignal) {
+async function withLock<T>(
+  name: string,
+  run: () => Promise<T>,
+  signal?: AbortSignal,
+) {
   if (!navigator.locks) {
-    throw new ScoreQueueError("Open this shoot in a browser that supports Web Locks.");
+    throw new ScoreQueueError(
+      "Open this shoot in a browser that supports Web Locks.",
+    );
   }
   return navigator.locks.request(
     name,
     signal ? { signal } : { ifAvailable: true },
     (lock) => {
-      if (!lock) throw new ScoringBusy("Scoring is open in another tab. Close it and reload.");
+      if (!lock)
+        throw new ScoringBusy(
+          "Scoring is open in another tab. Close it and reload.",
+        );
       return run();
     },
   );
@@ -56,7 +73,11 @@ export const saveLocalShoot = (shoot: LocalShoot): Promise<LocalShoot> => {
 
     // A GET in a second tab must not change the active scorer's position.
     if (existing && existing.currentStation <= shoot.shoot.totalStations) {
-      shoot = { ...shoot, currentStation: existing.currentStation, selectedParticipantId: existing.selectedParticipantId };
+      shoot = {
+        ...shoot,
+        currentStation: existing.currentStation,
+        selectedParticipantId: existing.selectedParticipantId,
+      };
     }
     await shoots.put(shoot);
     return shoot;
@@ -69,22 +90,39 @@ export const getLocalShoot = async (shootId: string, userId: string) => {
   return shoot?.userId === userId ? shoot : undefined;
 };
 
-export function savePosition(shootId: string, userId: string, currentStation: number, selectedParticipantId: string | null) {
+export function savePosition(
+  shootId: string,
+  userId: string,
+  currentStation: number,
+  selectedParticipantId: string | null,
+) {
   return localDb.transaction("rw", localDb.shoots, async () => {
     const card = await getLocalShoot(shootId, userId);
-    if (!card || card.shoot.completed || card.shoot.createdBy !== userId) throw new Error("Missing card");
-    await localDb.shoots.update(shootId, { currentStation, selectedParticipantId });
+    if (!card || card.shoot.completed || card.shoot.createdBy !== userId)
+      throw new Error("Missing card");
+    await localDb.shoots.update(shootId, {
+      currentStation,
+      selectedParticipantId,
+    });
   });
 }
 
 export async function checkOtherShoots(shootId: string, userId: string) {
-  const other = await localDb.pendingScores.where("userId").equals(userId)
-    .and(edit => edit.shootId !== shootId).first();
-  if (other) throw new ScoreQueueError("Sync the other shoot on this device first.");
+  const other = await localDb.pendingScores
+    .where("userId")
+    .equals(userId)
+    .and((edit) => edit.shootId !== shootId)
+    .first();
+  if (other)
+    throw new ScoreQueueError("Sync the other shoot on this device first.");
 }
 
-function nextArcherId(participants: IDenormalizedParticipant[], currentId: string, station: number) {
-  const current = participants.findIndex(p => p.id === currentId);
+function nextArcherId(
+  participants: IParticipant[],
+  currentId: string,
+  station: number,
+) {
+  const current = participants.findIndex((p) => p.id === currentId);
   for (let offset = 1; offset < participants.length; offset++) {
     const next = participants[(current + offset) % participants.length];
     if (scoreAt(next, station) === null) return next.id;
@@ -114,7 +152,11 @@ export function saveLocalScore(input: LocalScoreInput) {
   return localDb.transaction("rw", shoots, pendingScores, async () => {
     const local = await getLocalShoot(shootId, userId);
 
-    if (local?.syncVersion !== 1 || local.shoot.createdBy !== userId || local.shoot.completed) {
+    if (
+      local?.syncVersion !== 1 ||
+      local.shoot.createdBy !== userId ||
+      local.shoot.completed
+    ) {
       throw new Error("No active shoot available for this user.");
     }
 
@@ -129,9 +171,10 @@ export function saveLocalScore(input: LocalScoreInput) {
       ...local,
       shoot,
       currentStation: roundNumber,
-      selectedParticipantId: score === null
-        ? participantId
-        : nextArcherId(shoot.participants, participantId, roundNumber),
+      selectedParticipantId:
+        score === null
+          ? participantId
+          : nextArcherId(shoot.participants, participantId, roundNumber),
     });
     await pendingScores.add(edit);
   });

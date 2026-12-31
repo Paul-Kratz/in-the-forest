@@ -11,7 +11,7 @@ import {
   normalizeParticipantName,
 } from "@/lib/participantDisplay";
 import { db } from "@/db/client";
-import type { IShootDenormalized, ShootParticipantInput } from "@/models";
+import type { IShoot, ShootParticipantInput } from "@/models";
 import { asc, inArray } from "drizzle-orm";
 import { toParticipant, toShoot } from "./shootData";
 
@@ -22,30 +22,45 @@ function prepareParticipants(
 ) {
   // A repeated member keeps their original position and latest peg.
   const members = new Map<string, string>();
-  const guests: { guestName: string; guestNameNormalized: string; pegColor: string }[] = [];
+  const guests: {
+    guestName: string;
+    guestNameNormalized: string;
+    pegColor: string;
+  }[] = [];
 
   for (const input of participants) {
     const userId = typeof input.userId === "string" ? input.userId.trim() : "";
-    const guestName = typeof input.guestName === "string" ? input.guestName.trim() : "";
+    const guestName =
+      typeof input.guestName === "string" ? input.guestName.trim() : "";
     if (Boolean(userId) === Boolean(guestName)) {
-      throw new ShootValidationError("Participants must have exactly one identity");
+      throw new ShootValidationError(
+        "Participants must have exactly one identity",
+      );
     }
     const pegColor = participantPegColor(input.pegColor, pegColors);
     if (!pegColor) {
-      throw new ShootValidationError("Participant peg colors are not supported by the selected club");
+      throw new ShootValidationError(
+        "Participant peg colors are not supported by the selected club",
+      );
     }
     if (userId) {
       members.set(userId.toLowerCase(), pegColor);
     } else {
-      guests.push({ guestName, guestNameNormalized: normalizeParticipantName(guestName), pegColor });
+      guests.push({
+        guestName,
+        guestNameNormalized: normalizeParticipantName(guestName),
+        pegColor,
+      });
     }
   }
 
   if (!members.has(creatorId)) members.set(creatorId, pegColors[0]);
-  if (guests.some(g => g.guestName.length > MAX_GUEST_NAME_LENGTH)) {
-    throw new ShootValidationError(`Guest names must be ${MAX_GUEST_NAME_LENGTH} characters or fewer`);
+  if (guests.some((g) => g.guestName.length > MAX_GUEST_NAME_LENGTH)) {
+    throw new ShootValidationError(
+      `Guest names must be ${MAX_GUEST_NAME_LENGTH} characters or fewer`,
+    );
   }
-  const guestNames = new Set(guests.map(g => g.guestNameNormalized));
+  const guestNames = new Set(guests.map((g) => g.guestNameNormalized));
   if (guestNames.size !== guests.length) {
     throw new ShootValidationError("Guest names must be unique");
   }
@@ -68,7 +83,9 @@ export const createNewShoot = async ({
   }
 
   const { members, guests, guestNames } = prepareParticipants(
-    userId, participants, getClubPegColors(clubData),
+    userId,
+    participants,
+    getClubPegColors(clubData),
   );
 
   return db.transaction(async (tx) => {
@@ -80,13 +97,20 @@ export const createNewShoot = async ({
       .for("key share");
 
     if (registeredUsers.length !== members.size) {
-      throw new ShootValidationError("One or more participant userIds do not exist");
+      throw new ShootValidationError(
+        "One or more participant userIds do not exist",
+      );
     }
 
     for (const user of registeredUsers) {
-      const label = getRegisteredParticipantDisplayName(user, user.id === userId);
+      const label = getRegisteredParticipantDisplayName(
+        user,
+        user.id === userId,
+      );
       if (guestNames.has(normalizeParticipantName(label))) {
-        throw new ShootValidationError("Guest names cannot match selected registered participant names");
+        throw new ShootValidationError(
+          "Guest names cannot match selected registered participant names",
+        );
       }
     }
 
@@ -106,8 +130,8 @@ export const createNewShoot = async ({
         guestNameNormalized: null,
         pegColor,
       })),
-      ...guests.map(guest => ({ userId: null, ...guest })),
-    ].map(participant => ({
+      ...guests.map((guest) => ({ userId: null, ...guest })),
+    ].map((participant) => ({
       ...participant,
       id: cardId(),
       joinedAt: now.toISOString(),
@@ -119,17 +143,23 @@ export const createNewShoot = async ({
       })),
     }));
 
-    const [shoot] = await tx.insert(shoots).values({
-      createdBy: userId,
-      clubId,
-      totalStations: clubData.totalStations,
-      participants: roster,
-      createdAt: now,
-      updatedAt: now,
-    }).returning();
+    const [shoot] = await tx
+      .insert(shoots)
+      .values({
+        createdBy: userId,
+        clubId,
+        totalStations: clubData.totalStations,
+        participants: roster,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
 
-    return formatResponse<IShootDenormalized>(
-      toShoot(shoot, roster.map(p => toParticipant(p, p.userId))),
+    return formatResponse<IShoot>(
+      toShoot(
+        shoot,
+        roster.map((p) => toParticipant(p, p.userId)),
+      ),
     );
   });
 };
