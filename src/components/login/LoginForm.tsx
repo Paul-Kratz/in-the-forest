@@ -14,10 +14,12 @@ type LoginResult = { error: string } | void;
 
 export function LoginForm({
   initialError,
+  googleReady,
   onGoogle,
   onEmail,
 }: {
   initialError?: string;
+  googleReady: boolean;
   onGoogle: (turnstileToken: string) => Promise<LoginResult>;
   onEmail: (email: string, turnstileToken: string) => Promise<LoginResult>;
 }) {
@@ -77,7 +79,7 @@ export function LoginForm({
         <Button
           type="button"
           size="3"
-          disabled={Boolean(pending) || !turnstileToken}
+          disabled={!googleReady || Boolean(pending) || !turnstileToken}
           onClick={() => void submit("google")}
           className={`${scorebookStyles.secondaryButton} min-h-12! w-full!`}
         >

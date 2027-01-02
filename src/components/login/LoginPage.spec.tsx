@@ -3,6 +3,7 @@ import { signIn } from "next-auth/react";
 import { DEFAULT_SCRIPT_ID, SCRIPT_URL } from "@marsidev/react-turnstile";
 import { LoginPage } from "./LoginPage";
 import { CheckEmail } from "./CheckEmail";
+import * as runtimeConfig from "@/lib/runtimeConfig";
 
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
@@ -10,6 +11,12 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mockReplace, push: mockPush }),
 }));
 jest.mock("next-auth/react", () => ({ signIn: jest.fn() }));
+const mockAuthReady = jest.fn();
+const mockGoogleLogin = jest.fn();
+jest.mock("@/lib/firebaseLogin", () => ({
+  auth: { authStateReady: () => mockAuthReady() },
+  googleLogin: (...args: unknown[]) => mockGoogleLogin(...args),
+}));
 jest.mock("@/fonts/oswald", () => ({ oswald: { className: "oswald" } }));
 
 const mockSignIn = jest.mocked(signIn);
@@ -172,6 +179,23 @@ it("retries a failed challenge in place", async () => {
   await solveTurnstile();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Continue with Google" })).toBeEnabled();
+});
+
+it("prepares Firebase before enabling Google and opens it directly on the tap", async () => {
+  jest.replaceProperty(runtimeConfig, "firebaseEnabled", true);
+  let ready!: () => void;
+  mockAuthReady.mockReturnValue(new Promise<void>(resolve => { ready = resolve; }));
+  mockGoogleLogin.mockResolvedValue(undefined);
+  render(<LoginPage callbackUrl="/history" />);
+  await solveTurnstile();
+  const google = screen.getByRole("button", { name: "Continue with Google" });
+  expect(google).toBeDisabled();
+  typeEmail();
+  expect(screen.getByRole("button", { name: "Email sign-in link" })).toBeEnabled();
+  await act(async () => ready());
+  expect(google).toBeEnabled();
+  fireEvent.click(google);
+  expect(mockGoogleLogin).toHaveBeenCalledWith("/history", "challenge-token");
 });
 
 it("hands Google the original same-origin destination and prevents duplicate submits", async () => {

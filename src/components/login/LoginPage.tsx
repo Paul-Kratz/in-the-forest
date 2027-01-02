@@ -1,7 +1,7 @@
 "use client";
 
 import { signIn } from "next-auth/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { firebaseEnabled } from "@/lib/runtimeConfig";
 import { useRouter } from "next/navigation";
 import { authErrorMessage, authPages, safeCallbackPath } from "@/lib/authPages";
@@ -18,6 +18,16 @@ export function LoginPage({
   const destination = () =>
     safeCallbackPath(callbackUrl, window.location.origin);
 
+  // iOS can drop a popup if loading Firebase takes too long after the tap.
+  const [firebase, setFirebase] = useState<typeof import("@/lib/firebaseLogin") | null>();
+  useEffect(() => {
+    if (!firebaseEnabled) return;
+    void import("@/lib/firebaseLogin").then(async login => {
+      await login.auth.authStateReady();
+      setFirebase(login);
+    }).catch(() => setFirebase(null));
+  }, []);
+
   const completing = useRef(false);
   useEffect(() => {
     if (!firebaseEnabled || completing.current || new URLSearchParams(location.search).get("mode") !== "signIn") return;
@@ -30,8 +40,8 @@ export function LoginPage({
   const onGoogleLogin = async (turnstileToken: string) => {
     const fallbackError = "We couldn’t sign you in with Google. Please try again.";
     if (firebaseEnabled) {
-      const { googleLogin } = await import("@/lib/firebaseLogin");
-      return googleLogin(destination(), turnstileToken).catch(() => ({ error: fallbackError }));
+      if (!firebase) return { error: "Google sign-in couldn’t load. Reload the page and try again." };
+      return firebase.googleLogin(destination(), turnstileToken).catch(() => ({ error: fallbackError }));
     }
     const result = await signIn("google", {
       redirect: false,
@@ -72,6 +82,7 @@ export function LoginPage({
   return (
     <LoginForm
       initialError={authErrorMessage(error)}
+      googleReady={!firebaseEnabled || firebase !== undefined}
       onGoogle={onGoogleLogin}
       onEmail={onEmailLogin}
     />
