@@ -11,12 +11,12 @@ import { oswald } from "@/fonts/oswald";
 import { Dialog, IconButton, VisuallyHidden } from "@radix-ui/themes";
 import Cookies from "js-cookie";
 import { BarChart3, History, LogOut, Menu, Trash2, X } from "lucide-react";
-import { signOut, useSession } from "next-auth/react";
+import { signOut, useSession } from "@/lib/clientSession";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { localDb } from "@/offline/storage";
-import { ScoreQueueError, withOwnerLock } from "@/offline/scoreQueue";
+import { ScoreQueueError } from "@/offline/scoreQueue";
 
 const drawerItemClasses =
   "flex w-full min-h-11 items-center gap-3 px-5 text-base text-foreground hover:bg-background focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground";
@@ -36,8 +36,7 @@ export const NavDrawer = () => {
   const [deleteUserId, setDeleteUserId] = useState<string>();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const { mutateAsync: deleteAccount, isPending: isDeleting } =
-    useDeleteAccount();
+  const { mutateAsync: deleteAccount, isPending: isDeleting } = useDeleteAccount();
 
   const navigate = (path: string) => {
     setOpen(false);
@@ -70,16 +69,7 @@ export const NavDrawer = () => {
     try {
       const userId = deleteUserId;
       if (!userId || userId !== session?.user?.id) throw new ScoreQueueError("Your account could not be verified. Sign in again before deleting it.");
-      await withOwnerLock(userId, async () => {
-        let count: number;
-        try {
-          count = await localDb.pendingScores.where("userId").equals(userId).count();
-        } catch {
-          throw new ScoreQueueError("Saved scores could not be checked. Try again when storage is available.");
-        }
-        if (count > 0) throw new ScoreQueueError("Sync or recover your saved scores before deleting your account.");
-        await deleteAccount(userId);
-      });
+      await deleteAccount(userId);
       Cookies.remove(ACTIVE_SHOOT_COOKIE);
       lockScorecards();
       await signOut({ redirectTo: "/login" });
@@ -184,7 +174,7 @@ export const NavDrawer = () => {
                 <Trash2 aria-hidden="true" className="h-4.5 w-4.5" />
                 Delete account
               </button>
-              {pendingCount > 0 && <p role="status" className="px-5 py-2 text-sm text-amber-800">Sync or recover your saved scores before deleting your account.</p>}
+              {pendingCount > 0 && <p role="status" className="px-5 py-2 text-sm text-amber-800">You have unsynced scores on this device. Your account can’t be deleted yet.</p>}
             </nav>
           </div>
         </Dialog.Content>
@@ -197,7 +187,7 @@ export const NavDrawer = () => {
         isDeleting={isDeleting}
         error={deleteError}
         onConfirm={handleDeleteAccount}
-        onOpenChange={next => { if (!next) setDeleteUserId(undefined); }}
+        onOpenChange={next => { if (!next && !isDeleting) setDeleteUserId(undefined); }}
       />
     </>
   );

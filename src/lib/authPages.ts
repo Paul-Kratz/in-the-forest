@@ -13,7 +13,7 @@ export function safeCallbackPath(value: string | undefined, origin: string) {
   try {
     const url = new URL(value, origin);
     if (
-      url.origin !== origin || url.username || url.password ||
+      url.origin !== origin || url.username || url.password || url.pathname.startsWith("//") ||
       /^\/(login|api\/auth)(\/|$)/.test(url.pathname)
     ) return "/";
     return `${url.pathname}${url.search}${url.hash}`;

@@ -72,7 +72,9 @@ it("fails closed on unavailable verification, missing config, or a dummy secret"
 });
 
 it.each(["session", "signout", "callback/google", "callback/resend"])("leaves %s and all GET requests alone", async path => {
-  expect(GET).toBe(handlers.GET);
+  const get = new Request("https://score.example/api/auth/" + path) as NextRequest;
+  await GET(get);
+  expect(handlers.GET).toHaveBeenCalledWith(get);
   const request = signIn(path, "");
   await POST(request);
   expect(handlers.POST).toHaveBeenCalledWith(request);

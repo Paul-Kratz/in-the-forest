@@ -5,8 +5,7 @@ import { useOfflineBackup, useScoringAccess } from "./useScoringAccess";
 
 jest.mock("./offlineShell", () => ({ prepareOfflineShell: jest.fn() }));
 jest.mock("./scoreQueue", () => ({
-  getLocalShoot: async () => ({ syncVersion: 1, shoot: { createdBy: "owner" } }),
-  checkOtherShoots: jest.fn(),
+  getLocalShoot: async () => ({ userId: "owner", syncVersion: 1, shoot: { createdBy: "owner" } }),
 }));
 
 const mockSession = jest.fn();
@@ -14,12 +13,6 @@ jest.mock("next-auth/react", () => ({ useSession: () => mockSession() }));
 
 const originalFetch = global.fetch;
 const owner = { data: { user: { id: "owner" } }, status: "authenticated" };
-
-beforeAll(() => {
-  Object.defineProperty(navigator, "locks", {
-    configurable: true, value: { request: async (_key: string, run: () => Promise<void>) => run() },
-  });
-});
 
 afterEach(() => {
   global.fetch = originalFetch;

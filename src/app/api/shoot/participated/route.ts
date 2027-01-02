@@ -1,5 +1,4 @@
-import { getParticipatedShoots } from "@/server/getParticipatedShoots";
-import { auth } from "@/lib/auth";
+import { auth, data } from "@/server/backend";
 import { NextResponse } from "next/server";
 
 // GET PARTICIPATED SHOOTS
@@ -10,6 +9,7 @@ export const GET = async () => {
   }
 
   try {
+    const { getParticipatedShoots } = await data();
     const shoots = await getParticipatedShoots(session.user.id);
     return NextResponse.json(shoots, { status: 200 });
   } catch {

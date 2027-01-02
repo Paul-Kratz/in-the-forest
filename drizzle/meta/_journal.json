@@ -43,6 +43,13 @@
       "when": 1798713161612,
       "tag": "0005_retire_score_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798716985494,
+      "tag": "0006_scoring_formats",
+      "breakpoints": true
     }
   ]
 }

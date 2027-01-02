@@ -1,3 +1,5 @@
+import type { ScoreEdit } from "@/models";
+import { scoreStation } from "@/lib/scoreStats";
 import { shoots } from "@/db/schema";
 import { db } from "@/db/client";
 import { eq } from "drizzle-orm";
@@ -8,19 +10,16 @@ export const updateRound = async ({
   shootId,
   userId,
   roundNumber,
+  arrowNumber,
   score,
   mutationId,
   expectedVersion,
   createdAt,
-}: {
-  participantId: string;
+}: ScoreEdit & {
   shootId: string;
   userId: string;
-  roundNumber: number;
-  score: number | null;
   mutationId: string;
   expectedVersion: number;
-  createdAt: number;
 }) => {
   return db.transaction(async (tx) => {
     const shoot = await lockOwnedShoot(tx, shootId, userId);
@@ -40,8 +39,10 @@ export const updateRound = async ({
     }
     if (shoot.version !== expectedVersion) return "conflict" as const;
 
-    station.score = score;
-    station.scoredAt = score === null ? null : new Date(createdAt).toISOString();
+    const result = scoreStation(station, shoot.scoringFormat?.rules, score, arrowNumber);
+    if (!result) return "invalid-arrow" as const;
+    Object.assign(station, result);
+    station.scoredAt = result.score === null ? null : new Date(createdAt).toISOString();
     await tx
       .update(shoots)
       .set({

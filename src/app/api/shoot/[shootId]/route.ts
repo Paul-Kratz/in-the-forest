@@ -1,6 +1,5 @@
-import { getShootWithAccess } from "@/server/getShoot";
 import { isValidObjectId } from "@/lib/isValidObjectId";
-import { auth } from "@/lib/auth";
+import { auth, data } from "@/server/backend";
 import { NextResponse } from "next/server";
 
 // GET SHOOT BY ID
@@ -21,6 +20,7 @@ export const GET = async (
   }
 
   try {
+    const { getShootWithAccess } = await data();
     const shoot = await getShootWithAccess({
       shootId,
       userId: session.user.id,

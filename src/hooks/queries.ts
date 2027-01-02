@@ -1,10 +1,8 @@
 import { ACTIVE_SHOOT_COOKIE } from "@/lib/runtimeConfig";
 import {
-  getLocalShoot,
   hasPendingScores,
   saveLocalShoot,
   ScoreQueueError,
-  withShootLock,
 } from "@/offline/scoreQueue";
 import {
   clearFinishedShoot,
@@ -14,9 +12,11 @@ import {
 } from "@/offline/offlineAccess";
 import { queryClient } from "@/lib/queryClient";
 import type { IShoot } from "@/models";
+import type { CardScore } from "@/server/firebase/card";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Cookies from "js-cookie";
 
+const deleteKey = ["delete"] as const;
 const shootKey = (id: string) => ["shoot", id.toLowerCase()] as const;
 
 export const useGetShoot = (
@@ -27,6 +27,8 @@ export const useGetShoot = (
   return useQuery({
     queryKey: [...shootKey(shootId), userId],
     queryFn: async ({ signal }) => {
+      // A deletion can outlive the page that started it.
+      if (queryClient.isMutating({ mutationKey: deleteKey })) throw new Error("Deletion in progress");
       const id = shootId.toLowerCase();
       // A sign-out during the request must also cancel offline access.
       const revision = offlineRevision(id);
@@ -60,12 +62,7 @@ export const useGetShoot = (
 
       try {
         if (shoot.completed) {
-          forgetOfflineShoot(id);
-          // A different device may have finished while this one was offline.
-          const local = (await hasPendingScores(shoot.id))
-            ? await getLocalShoot(shoot.id, userId)
-            : null;
-          if (!local) await clearFinishedShoot(id);
+          const local = await clearFinishedShoot(id, userId);
           return { shoot, local: local ?? null };
         }
         const local = await saveLocalShoot({
@@ -91,9 +88,9 @@ export const useGetShoot = (
     // Verify access on entry. Once open, the local card drives scoring.
     refetchOnMount: "always",
     refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    refetchOnReconnect: query => query.state.status === "error",
     networkMode: "always",
-    retry: false,
+    retry: (count, error) => count === 0 && error instanceof TypeError && navigator.onLine,
   });
 };
 
@@ -104,15 +101,17 @@ function clearShootCache(shootId: string) {
 }
 
 // Recheck at submit time, even if a dialog was opened before the last edit.
-async function requireEmptyQueue(shootId: string) {
-  const pending = await hasPendingScores(shootId).catch(() => {
+async function requireEmptyQueue(scope: { shootId: string } | { userId: string }) {
+  const pending = await hasPendingScores(scope).catch(() => {
     throw new ScoreQueueError(
       "Couldn’t check for unsynced scores on this device. Please try again.",
     );
   });
   if (pending) {
     throw new ScoreQueueError(
-      "This shoot has pending scores saved only on this device.",
+      "userId" in scope
+        ? "You have unsynced scores on this device. Your account can’t be deleted yet."
+        : "This shoot has pending scores saved only on this device.",
     );
   }
 }
@@ -124,19 +123,21 @@ export const useUpdateShoot = () => {
       expectedVersion,
       notes,
       completed,
+      expectedScores,
     }: {
       shootId: string;
       expectedVersion: number;
       notes?: string;
       completed?: boolean;
+      expectedScores?: Record<string, CardScore>;
     }) => {
-      await requireEmptyQueue(shootId);
+      await requireEmptyQueue({ shootId: shootId.toLowerCase() });
       const response = await fetch(`/api/shoot`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ shootId, expectedVersion, notes, completed }),
+        body: JSON.stringify({ shootId, expectedVersion, notes, completed, expectedScores }),
       });
       if (!response.ok) {
         if (response.status === 409) {
@@ -173,7 +174,9 @@ export const useUpdateUsername = () => {
 
 export const useDeleteAccount = () => {
   return useMutation({
+    mutationKey: deleteKey,
     mutationFn: async (userId: string) => {
+      await requireEmptyQueue({ userId });
       const response = await fetch("/api/user", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
@@ -189,42 +192,44 @@ export const useDeleteAccount = () => {
 
 export function useDeleteShoot() {
   return useMutation({
+    mutationKey: deleteKey,
     mutationFn: async ({
       shootId,
       expectedVersion,
+      expectedScores,
     }: {
       shootId: string;
       expectedVersion: number;
+      expectedScores?: Record<string, CardScore>;
     }) => {
-      return await withShootLock(shootId, async () => {
-        await requireEmptyQueue(shootId);
-        const response = await fetch(
-          `/api/shoot?shootId=${shootId}&expectedVersion=${expectedVersion}`,
-          {
-            method: "DELETE",
-            headers: {
-              "Content-Type": "application/json",
-            },
+      await requireEmptyQueue({ shootId: shootId.toLowerCase() });
+      const response = await fetch(
+        `/api/shoot?shootId=${shootId}&expectedVersion=${expectedVersion}`,
+        {
+          method: "DELETE",
+          ...(expectedScores && { body: JSON.stringify({ expectedScores }) }),
+          headers: {
+            "Content-Type": "application/json",
           },
-        );
-        if (!response.ok) {
-          if (response.status === 409) {
-            throw new ScoreQueueError(
-              "This shoot changed on the server. Reload it before deleting it.",
-            );
-          }
-          throw new Error("Error deleting shoot");
+        },
+      );
+      if (!response.ok) {
+        if (response.status === 409) {
+          throw new ScoreQueueError(
+            "This shoot changed on the server. Reload it before deleting it.",
+          );
         }
-        if (
-          Cookies.get(ACTIVE_SHOOT_COOKIE)?.toLowerCase() ===
-          shootId.toLowerCase()
-        ) {
-          Cookies.remove(ACTIVE_SHOOT_COOKIE);
-        }
-        await clearFinishedShoot(shootId).catch(() => {});
-        await clearShootCache(shootId);
-        return response;
-      });
+        throw new Error("Error deleting shoot");
+      }
+      if (
+        Cookies.get(ACTIVE_SHOOT_COOKIE)?.toLowerCase() ===
+        shootId.toLowerCase()
+      ) {
+        Cookies.remove(ACTIVE_SHOOT_COOKIE);
+      }
+      await clearFinishedShoot(shootId).catch(() => {});
+      await clearShootCache(shootId);
+      return response;
     },
   });
 }

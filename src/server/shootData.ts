@@ -45,11 +45,14 @@ export function toShoot<User extends ParticipantUser>(
     participantCount: shootParticipants.length,
     totalScoreSlots: shootParticipants.length * shoot.totalStations,
     participants: shootParticipants,
+    scoringFormat: shoot.scoringFormat,
   };
 }
 
 export async function readShoots(condition: SQL) {
-  const rows = await db.select().from(shoots)
+  const rows = await db
+    .select()
+    .from(shoots)
     .where(condition)
     .orderBy(desc(shoots.createdAt), desc(shoots.id));
 
@@ -59,12 +62,18 @@ export async function readShoots(condition: SQL) {
       if (userId) ids.add(userId);
     }
   }
-  const archers = await db.select({ id: users.id, name: users.name })
+  const archers = await db
+    .select({ id: users.id, name: users.name })
     .from(users)
     .where(inArray(users.id, [...ids]));
-  const byId = new Map(archers.map(user => [user.id, user]));
+  const byId = new Map(archers.map((user) => [user.id, user]));
 
-  return rows.map(shoot => toShoot(shoot, shoot.participants.map(p =>
-    toParticipant(p, p.userId ? byId.get(p.userId) ?? null : null),
-  )));
+  return rows.map((shoot) =>
+    toShoot(
+      shoot,
+      shoot.participants.map((p) =>
+        toParticipant(p, p.userId ? (byId.get(p.userId) ?? null) : null),
+      ),
+    ),
+  );
 }

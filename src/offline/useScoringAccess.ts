@@ -2,7 +2,7 @@
 
 import { forgetOfflineShoot, offlineGrant, rememberShoot } from "./offlineAccess";
 import { prepareOfflineShell } from "./offlineShell";
-import { useSession } from "next-auth/react";
+import { useSession } from "@/lib/clientSession";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 // A separate channel also reaches a scorer in the tab initiating sign-out.
@@ -12,18 +12,6 @@ export function lockScorecards() {
   const channel = new BroadcastChannel("archery-signout");
   channel.postMessage("signout");
   channel.close();
-}
-
-// This guard also runs on non-scoring pages after switching accounts.
-export function OfflineSessionGuard() {
-  const { data: session } = useSession();
-  useEffect(() => {
-    const saved = offlineGrant();
-    if (saved && ((session && session.user?.id !== saved.userId) || location.pathname === "/login")) {
-      lockScorecards();
-    }
-  }, [session]);
-  return null;
 }
 
 export function useScoringAccess(userId: string, expires?: string) {

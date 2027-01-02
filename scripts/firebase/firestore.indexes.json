@@ -1,0 +1,6 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "shoots", "fieldPath": "scores", "indexes": [] }
+  ]
+}

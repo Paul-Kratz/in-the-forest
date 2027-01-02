@@ -1,3 +1,4 @@
+import { formats } from "@/lib/scoringFormats";
 import { renderPage } from "@/testFixtures/renderPage";
 import {
   fireEvent,
@@ -161,6 +162,12 @@ it.each(["carrowmore", "marbleArchers"])(
     expect(screen.getByText("Average per scored station: 10.00")).toBeVisible();
   },
 );
+
+it("uses the saved format when showing unscored zones", () => {
+  renderSummary({ scoringFormat: formats.find(f => f.id === "ifaf_sbg") });
+  fireEvent.click(screen.getByText("Score patterns"));
+  expect(screen.getByLabelText("Score 24 count 0")).toBeVisible();
+});
 
 it("retains historical score values even for a removed club", () => {
   const participant = createTestShootData().participants[0];

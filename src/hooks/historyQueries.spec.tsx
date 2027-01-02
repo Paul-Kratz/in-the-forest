@@ -8,7 +8,6 @@ import { ACTIVE_SHOOT_COOKIE } from "@/lib/runtimeConfig";
 
 jest.mock("@/offline/scoreQueue", () => ({
   hasPendingScores: jest.fn().mockResolvedValue(false),
-  withShootLock: jest.fn(async (_shootId, run) => run()),
 }));
 
 it("returns a recoverable error when no history data was loaded, then retries successfully", async () => {

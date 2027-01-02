@@ -5,7 +5,15 @@ import { SIGN_IN_ICON_CID, signInEmail } from "./signInEmail";
 
 export const sendSignInEmail: EmailConfig["sendVerificationRequest"] = async ({
   identifier, url, expires, provider,
-}) => {
+}) => sendLinkWithResend(identifier, url, expires, provider);
+
+export async function sendLinkWithResend(identifier: string, url: string, expires?: Date, provider: {
+  apiKey?: string;
+  from?: string;
+} = {
+  apiKey: process.env.AUTH_RESEND_KEY,
+  from: process.env.AUTH_EMAIL,
+}) {
   if (!provider.apiKey || !provider.from) {
     throw new Error("Sign-in email is not configured");
   }
@@ -40,4 +48,4 @@ export const sendSignInEmail: EmailConfig["sendVerificationRequest"] = async ({
     // Provider response bodies can contain recipient and request details.
     throw new Error(`Sign-in email delivery failed (${response.status})`);
   }
-};
+}

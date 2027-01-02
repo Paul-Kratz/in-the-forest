@@ -8,6 +8,7 @@ import { scorebookStyles } from "@/components/shared/scorebookTheme";
 import { AuthScreen } from "./AuthScreen";
 import { GoogleIcon } from "./GoogleIcon";
 import { Turnstile } from "./Turnstile";
+import { firebaseDemo } from "@/lib/runtimeConfig";
 
 type LoginResult = { error: string } | void;
 
@@ -23,7 +24,7 @@ export function LoginForm({
   const [email, setEmail] = useState("");
   const [pending, setPending] = useState<"google" | "email" | null>(null);
   const [error, setError] = useState(initialError);
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(firebaseDemo ? "demo-archery" : null);
   const turnstile = useRef<TurnstileInstance>(null);
   const inputId = useId();
   const errorId = `${inputId}-error`;
@@ -31,7 +32,7 @@ export function LoginForm({
   function recover(errorMessage: string) {
     setError(errorMessage);
     setPending(null);
-    setTurnstileToken(null);
+    if (!firebaseDemo) setTurnstileToken(null);
     turnstile.current?.reset();
   }
 
@@ -72,7 +73,7 @@ export function LoginForm({
             {error}
           </p>
         )}
-        <Turnstile ref={turnstile} onTokenChange={setTurnstileToken} />
+        {!firebaseDemo && <Turnstile ref={turnstile} onTokenChange={setTurnstileToken} />}
         <Button
           type="button"
           size="3"

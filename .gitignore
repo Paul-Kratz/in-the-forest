@@ -19,7 +19,11 @@
 
 # production
 /build
+/.next-firebase/
+/.next-firebase-live/
 /backups
+firebase-debug.log*
+firestore-debug.log*
 
 # misc
 .DS_Store
@@ -42,4 +46,4 @@ yarn-error.log*
 next-env.d.ts
 
 # agent files
-/docs/*
+/docs/plans

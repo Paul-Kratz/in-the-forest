@@ -1,11 +1,14 @@
 "use client";
 
+import { getScoringFormat } from "@/clubs";
 import { type IShoot, participantView } from "@/models";
 import { ArrowLeft, ChevronDown, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useDeleteShoot } from "@/hooks/queries";
 import { ScoreQueueError } from "@/offline/scoreQueue";
+import { scoreRows } from "@/offline/scoreRows";
+import { firebaseEnabled } from "@/lib/runtimeConfig";
 import { DeleteShootDialog } from "./DeleteShootDialog";
 import { oswald } from "@/fonts/oswald";
 import { ParticipantSummaryCard } from "./ParticipantSummaryCard";
@@ -38,7 +41,10 @@ export const SummaryPage = ({
     if (isDeleting || !isOwner) return;
     setDeleteError(null);
     try {
-      await deleteShoot({ shootId: shoot.id, expectedVersion: shoot.__v });
+      await deleteShoot({
+        shootId: shoot.id, expectedVersion: shoot.__v,
+        ...(firebaseEnabled && { expectedScores: scoreRows(shoot) }),
+      });
       router.replace("/history");
       router.refresh();
     } catch (error) {
@@ -112,7 +118,7 @@ export const SummaryPage = ({
                       <ParticipantSummaryCard
                         key={participant.id}
                         participant={participant}
-                        clubId={shoot.clubId}
+                        scoringFormat={getScoringFormat(shoot)}
                       />
                     ))}
                   </div>

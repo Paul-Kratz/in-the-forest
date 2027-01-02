@@ -5,6 +5,8 @@ jest.mock("@/db/client", () => jest.requireActual("@/db/testDb"));
 import { CLUBS, getClubPegColors } from "@/clubs";
 import { shoots, users, type StoredParticipant } from "@/db/schema";
 import { closeDb, db, resetDb } from "@/db/testDb";
+import { formats } from "@/lib/scoringFormats";
+import { buildShootRoster, prepareParticipants } from "./shootParticipantInput";
 import { formatResponse } from "./formatResponse";
 import type { IShoot } from "@/models";
 import { eq } from "drizzle-orm";
@@ -23,11 +25,22 @@ const creatorId = "507f1f77bcf86cd799439001";
 const archerId = "507f1f77bcf86cd79943900a";
 const outsiderId = "507f1f77bcf86cd799439003";
 const missingId = "507f1f77bcf86cd799439004";
-const clubId = "carrowmore";
+const clubId = "marbleArchers";
 const [defaultPeg, alternatePeg] = getClubPegColors(CLUBS[clubId]);
 
 const create = (input: Partial<Parameters<typeof createNewShoot>[0]> = {}) =>
   createNewShoot({ userId: creatorId, clubId, ...input });
+
+async function historicalTwoArrowShoot() {
+  const scoringFormat = formats.find(format => format.id === "wa_3d")!;
+  const totalStations = scoringFormat.rules.defaultTargets;
+  const roster = prepareParticipants(creatorId, [], ["red"]);
+  const [shoot] = await db.insert(shoots).values({
+    createdBy: creatorId, clubId: "carrowmore", scoringFormat, totalStations,
+    participants: buildShootRoster(roster, totalStations, new Date().toISOString()),
+  }).returning();
+  return shoot;
+}
 
 async function readStoredShoot({ shootId }: { shootId: string }) {
   const [shoot] = await readShoots(eq(shoots.id, shootId.toLowerCase()));
@@ -68,6 +81,12 @@ beforeEach(async () => {
 afterAll(closeDb);
 
 describe("createNewShoot", () => {
+  it("uses 18-station Big Game for new Carrowmore shoots", async () => {
+    const shoot = await create({ clubId: "carrowmore" });
+    expect(shoot.totalStations).toBe(18);
+    expect(shoot.scoringFormat).toMatchObject({ id: "sifa_big_game", rules: { stopOnFirstHit: true } });
+  });
+
   it.each(["carrowmore", "marbleArchers"])(
     "creates one score slot per station for each participant at %s",
     async (club) => {
@@ -77,6 +96,7 @@ describe("createNewShoot", () => {
       expect(shoot).toMatchObject({
         id: expect.stringMatching(/^[a-f0-9]{24}$/),
         createdBy: creatorId,
+        scoringFormat: expect.objectContaining({ id: CLUBS[club].formatId }),
         createdAt: expect.any(String),
         updatedAt: expect.any(String),
         firstScoredAt: null,
@@ -110,6 +130,7 @@ describe("createNewShoot", () => {
       );
       expect(await readStoredShoot({ shootId: shoot.id })).toMatchObject({
         id: shoot.id,
+        scoringFormat: shoot.scoringFormat,
         participants: [
           {
             ...participant,
@@ -733,4 +754,45 @@ describe("shoot writes", () => {
       scoredCount: 0,
     });
   });
+});
+
+it("keeps both arrows through retry, reload, correction and clearing", async () => {
+  const shoot = await historicalTwoArrowShoot();
+  expect(shoot.totalStations).toBe(24);
+  const target = { shootId: shoot.id, userId: creatorId, participantId: shoot.participants[0].id, roundNumber: 1 };
+  const read = () => readStoredShoot(target);
+  const first = { ...target, ...scoreMutation(0), arrowNumber: 1, score: 10 };
+  for (const arrowNumber of [undefined, 0, 1.5, 3]) {
+    expect(await updateRound({ ...first, arrowNumber })).toBe("invalid-arrow");
+  }
+  expect(await updateRound({ ...first, score: 20 })).toBe("invalid-arrow");
+  const receipt = await updateRound(first);
+  expect(receipt).toEqual({ mutationId: first.mutationId, version: 1 });
+  expect(await updateRound(first)).toEqual(receipt);
+  expect((await read())?.participants[0].scores[0]).toMatchObject({ arrows: [10, null], score: null });
+
+  const second = { ...target, arrowNumber: 2 };
+  await updateRound({ ...second, ...scoreMutation(1), score: 8 });
+  const complete = await read();
+  expect(complete?.participants[0].scores[0]).toMatchObject({ arrows: [10, 8], score: 18 });
+  expect(complete?.participants[0]).toMatchObject({ scoredCount: 1, totalScore: 18 });
+  await updateRound({ ...second, ...scoreMutation(2), score: 0 });
+  expect((await read())?.participants[0].scores[0]).toMatchObject({ arrows: [10, 0], score: 10 });
+  await updateRound({ ...second, ...scoreMutation(3), score: null });
+  const cleared = await read();
+  expect(cleared?.participants[0].scores[0]).toMatchObject({ arrows: [10, null], score: null });
+  expect(cleared?.participants[0]).toMatchObject({ scoredCount: 0, totalScore: 0 });
+});
+
+it("preserves an older station total until explicitly cleared", async () => {
+  const shoot = await historicalTwoArrowShoot();
+  await changeRoster(shoot.id, ([archer]) => { archer.scores[0].score = 18; });
+  const target = { shootId: shoot.id, userId: creatorId, participantId: shoot.participants[0].id, roundNumber: 1, arrowNumber: 1 };
+  expect(await updateRound({ ...target, ...scoreMutation(0), score: 10 })).toBe("invalid-arrow");
+  const saved = await readStoredShoot(target);
+  expect(saved?.__v).toBe(0);
+  expect(saved?.participants[0].scores[0].score).toBe(18);
+  await updateRound({ ...target, ...scoreMutation(0), score: null });
+  await updateRound({ ...target, ...scoreMutation(1), score: 10 });
+  expect((await readStoredShoot(target))?.participants[0].scores[0]).toMatchObject({ arrows: [10, null], score: null });
 });

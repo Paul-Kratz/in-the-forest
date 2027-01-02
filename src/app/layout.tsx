@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { OfflineSessionGuard } from "@/offline/useScoringAccess";
+import { OfflineSession } from "@/offline/OfflineSession";
 import { SessionProvider } from "next-auth/react";
+import { Fragment } from "react";
+import { firebaseEnabled } from "@/lib/runtimeConfig";
 import "@radix-ui/themes/styles.css";
 import "./globals.css";
 import { ScorebookProviders } from "@/components/shared/ScorebookProviders";
@@ -41,16 +43,17 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const Provider = firebaseEnabled ? Fragment : SessionProvider;
   return (
     <html lang="en" className="overflow-y-auto">
       <body className="antialiased min-h-full">
         <KeyboardViewport />
         <ScorebookProviders>
           <ShootProvider>
-            <SessionProvider>
-              <OfflineSessionGuard />
+            <Provider>
+              <OfflineSession />
               {children}
-            </SessionProvider>
+            </Provider>
           </ShootProvider>
         </ScorebookProviders>
       </body>

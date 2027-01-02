@@ -8,7 +8,7 @@ export const SIGN_IN_ICON_CID = "in-the-forest-icon";
 
 export function signInEmail({ url, expires, includeIcon = true }: {
   url: string;
-  expires: Date;
+  expires?: Date;
   includeIcon?: boolean;
 }) {
   const destination = new URL(url);
@@ -17,10 +17,11 @@ export function signInEmail({ url, expires, includeIcon = true }: {
   }
 
   const href = escapeHtml(url);
-  const expiry = new Intl.DateTimeFormat("en-GB", {
+  const expiry = expires && new Intl.DateTimeFormat("en-GB", {
     day: "numeric", month: "short", year: "numeric",
     hour: "2-digit", minute: "2-digit", timeZone: "UTC", timeZoneName: "short",
   }).format(expires);
+  const notice = `This link can only be used once${expiry ? " and expires on " + expiry : ""}.`;
 
   return {
     subject: "Your In the Forest sign-in link",
@@ -31,7 +32,7 @@ Open your scorebook
 Use this link to sign in to In the Forest:
 ${url}
 
-This link can only be used once and expires on ${expiry}.
+${notice}
 
 If you didn’t request this email, you can safely ignore it.
 `,
@@ -84,7 +85,7 @@ If you didn’t request this email, you can safely ignore it.
               <div class="gmail-screen"><div class="gmail-difference"><a href="${href}" style="display:inline-block;padding:14px 22px;border:1px solid #123426;border-radius:3px;color:#ffffff;font-size:16px;line-height:22px;font-weight:bold;text-decoration:none;text-align:center;mso-padding-alt:0;">Open your scorebook</a></div></div>
             </td>
           </tr></table>
-          <p class="email-copy" style="margin:24px 0 0;font-size:14px;line-height:22px;color:#60634f;">This link can only be used once and expires on ${escapeHtml(expiry)}.</p>
+          <p class="email-copy" style="margin:24px 0 0;font-size:14px;line-height:22px;color:#60634f;">${escapeHtml(notice)}</p>
           <hr class="email-rule" style="margin:24px 0;border:0;border-top:1px solid #d7d0be;">
           <p class="email-copy" style="margin:0 0 8px;font-size:13px;line-height:21px;color:#60634f;">Button not working? Copy and paste this link into your browser:</p>
           <p style="margin:0;font-size:12px;line-height:20px;word-break:break-all;overflow-wrap:anywhere;"><a class="email-link" href="${href}" style="color:#263728;text-decoration:underline;word-break:break-all;overflow-wrap:anywhere;">${href}</a></p>

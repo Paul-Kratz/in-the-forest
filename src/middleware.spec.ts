@@ -51,7 +51,8 @@ describe("Proxy", () => {
     });
   });
 
-  it("uses Auth.js directly for page access", () => {
-    expect(proxy).toBe(mockAuth);
+  it("delegates page access to Auth.js by default", async () => {
+    await proxy({} as never, {} as never);
+    expect(mockAuth).toHaveBeenCalledWith({}, {});
   });
 });

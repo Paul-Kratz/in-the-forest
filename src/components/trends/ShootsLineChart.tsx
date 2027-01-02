@@ -54,7 +54,7 @@ export default function ShootsLineChart({ data }: { data: IShootChartData[] }) {
     );
   }
 
-  const stationCount = Math.max(1, ...rounds.map(shoot => CLUBS[clubId(shoot)]?.totalStations ?? 18));
+  const stationCount = Math.max(...rounds.map(shoot => shoot.totalStations));
   const station = Math.min(selectedStation, stationCount);
 
   const totals: ScorePoint[] = [];

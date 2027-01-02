@@ -1,8 +1,6 @@
 import { SetupPage } from "@/components/setup/SetupPage";
 import { ACTIVE_SHOOT_COOKIE } from "@/lib/runtimeConfig";
-import { getResumableShootId } from "@/server/getShoot";
-import { listUsers } from "@/server/users";
-import { auth } from "@/lib/auth";
+import { auth, data } from "@/server/backend";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -13,6 +11,7 @@ export default async function Home() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
 
+  const { listUsers, getResumableShootId } = await data();
   const [usersInfo, activeShootId] = await Promise.all([
     listUsers(session.user.id),
     cookieShootId

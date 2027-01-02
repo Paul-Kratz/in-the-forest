@@ -1,7 +1,6 @@
-import { updateRound } from "@/server/updateRound";
 import { isValidObjectId } from "@/lib/isValidObjectId";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth, data } from "@/server/backend";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // Unix milliseconds through 9999-12-31T23:59:59.999Z.
@@ -15,7 +14,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => null);
-    const { participantId, shootId, roundNumber, score, mutationId, expectedVersion, createdAt } = body ?? {};
+    const { participantId, shootId, roundNumber, arrowNumber, score, mutationId, expectedVersion, createdAt } = body ?? {};
 
     if (!participantId || !shootId) {
       return NextResponse.json(
@@ -56,11 +55,13 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
+    const { updateRound } = await data();
     const result = await updateRound({
       participantId,
       shootId,
       userId: session.user.id,
       roundNumber,
+      arrowNumber,
       score,
       mutationId,
       expectedVersion,
@@ -72,6 +73,10 @@ export async function PATCH(request: NextRequest) {
         { error: "Round score not found or forbidden" },
         { status: 404 },
       );
+    }
+
+    if (result === "invalid-arrow") {
+      return NextResponse.json({ error: "Invalid arrow number or score" }, { status: 400 });
     }
 
     if (result === "conflict") {

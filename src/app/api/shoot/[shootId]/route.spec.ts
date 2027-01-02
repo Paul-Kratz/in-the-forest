@@ -1,6 +1,7 @@
 const mockAuth = jest.fn();
 const mockGetShootWithAccess = jest.fn();
 
+jest.mock("@/db/client", () => ({}));
 jest.mock("@/lib/auth", () => ({
   auth: mockAuth,
 }));

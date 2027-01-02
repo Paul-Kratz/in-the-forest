@@ -1,6 +1,7 @@
 const mockAuth = jest.fn();
 const mockUpdateRound = jest.fn();
 
+jest.mock("@/db/client", () => ({}));
 jest.mock("@/lib/auth", () => ({ auth: mockAuth }));
 jest.mock("@/server/updateRound", () => ({ updateRound: mockUpdateRound }));
 
@@ -71,6 +72,13 @@ describe("/api/roundScore", () => {
     });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(receipt);
+  });
+
+  it("passes the arrow number through to the score update", async () => {
+    mockUpdateRound.mockResolvedValue("invalid-arrow");
+    const response = await patch({ arrowNumber: 3 });
+    expect(mockUpdateRound).toHaveBeenCalledWith(expect.objectContaining({ arrowNumber: 3 }));
+    expect(response.status).toBe(400);
   });
 
   it("returns 400 for malformed participant or shoot ids", async () => {

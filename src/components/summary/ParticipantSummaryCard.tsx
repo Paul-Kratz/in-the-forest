@@ -1,13 +1,12 @@
-import { CLUBS } from "@/clubs";
-import type { ShootParticipant } from "@/models";
+import type { IScoringFormat, ShootParticipant } from "@/models";
 
-export function ParticipantSummaryCard({ participant, clubId }: {
+export function ParticipantSummaryCard({ participant, scoringFormat }: {
   participant: ShootParticipant;
-  clubId: string;
+  scoringFormat?: IScoringFormat;
 }) {
   const counts = new Map([[0, 0]]);
-  for (const row of CLUBS[clubId]?.scoringRows ?? []) {
-    for (const { score } of row.scores) counts.set(score, 0);
+  for (const arrow of scoringFormat?.rules.arrows ?? []) {
+    for (const { points } of arrow.zones) counts.set(points, 0);
   }
   // Retain historical scores even if a club's scoring options have changed.
   for (const { score } of participant.scores) {

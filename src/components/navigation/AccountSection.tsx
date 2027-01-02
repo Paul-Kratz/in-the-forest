@@ -6,7 +6,7 @@ import { MAX_GUEST_NAME_LENGTH } from "@/lib/participantDisplay";
 import { useUpdateUsername } from "@/hooks/queries";
 import { Button, IconButton, TextField } from "@radix-ui/themes";
 import { Pencil } from "lucide-react";
-import { useSession } from "next-auth/react";
+import { useSession } from "@/lib/clientSession";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 

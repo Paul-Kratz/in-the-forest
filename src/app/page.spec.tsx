@@ -1,3 +1,4 @@
+jest.mock("@/db/client", () => ({}));
 jest.mock("@/lib/auth", () => ({
   auth: jest.fn().mockResolvedValue({
     user: { id: "1", name: "Test", email: "test@test.com" },

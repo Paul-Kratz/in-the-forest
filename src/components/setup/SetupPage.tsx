@@ -8,8 +8,6 @@ import { Button } from "@radix-ui/themes";
 import { ArrowRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
-import { useSession } from "next-auth/react";
 import Cookies from "js-cookie";
 import { AddUsernameDialog } from "./AddUsernameDialog";
 import { ForestLoader } from "@/components/shared/ForestLoader";
@@ -21,11 +19,7 @@ import {
 import { ClubSelectorCard } from "./ClubSelectorCard";
 import { oswald } from "@/fonts/oswald";
 import { ScorebookHeader } from "@/components/navigation/ScorebookHeader";
-import { localDb } from "@/offline/storage";
 import { getLocalShoot } from "@/offline/scoreQueue";
-import { ScoreRecovery } from "@/components/shared/ScoreRecovery";
-import { useScoringAccess } from "@/offline/useScoringAccess";
-import { useScoreSync } from "@/offline/useScoreSync";
 
 type SetupPageProps = {
   activeShootId?: string;
@@ -55,26 +49,7 @@ export function SetupPage({
   const [isCreatingShoot, setIsCreatingShoot] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const router = useRouter();
-  const pendingShoot = useLiveQuery(async () => {
-    try {
-      const pending = await localDb.pendingScores.get({ userId: currentUser.id });
-      const shootId = pending?.shootId;
-      if (!shootId) return null;
-      return { id: shootId, local: await getLocalShoot(shootId, currentUser.id) };
-    } catch {
-      return null;
-    }
-  }, [currentUser.id], null);
-  const hasPendingScores = Boolean(pendingShoot);
-  const { data: session } = useSession();
-  const hasAccess = useScoringAccess(currentUser.id, session?.expires);
-  const authenticated = session?.user?.id === currentUser.id && hasAccess;
-  const syncId = authenticated && pendingShoot?.local?.syncVersion === 1 ? pendingShoot.id : undefined;
-  const { error } = useScoreSync(syncId, currentUser.id, "background");
-  const needsRecovery = pendingShoot && (!pendingShoot.local?.syncVersion || error);
-  const resumeShootId = pendingShoot?.id ?? activeShootId;
-
-  const canStartShoot = Boolean(currentUser?.id) && !isCreatingShoot && !hasPendingScores;
+  const canStartShoot = Boolean(currentUser?.id) && !isCreatingShoot;
   const pegColors = getClubPegColors(CLUBS[selectedClub]);
 
   const handleClubChange = (clubId: string) => {
@@ -100,16 +75,7 @@ export function SetupPage({
   };
 
   const createNewShoot = async () => {
-    if (isCreatingShoot || hasPendingScores) {
-      return;
-    }
-
-    try {
-      const pending = await localDb.pendingScores.where("userId").equals(currentUser.id).count();
-      if (pending > 0) return;
-    } catch {
-      // Storage may be unavailable; online shoot creation remains available.
-    }
+    if (!canStartShoot) return;
 
     setIsCreatingShoot(true);
     setCreateError(null);
@@ -163,32 +129,24 @@ export function SetupPage({
           </p>
         </div>
 
-        {/* Resume a previous active shoot */}
-        {resumeShootId && (
-          <section className="mb-8 border-l-2 border-primary pl-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-base font-semibold">Active shoot</h2>
-                <p className="text-sm text-muted-foreground">
-                  {needsRecovery ? "Review your saved scores before starting a new shoot."
-                    : hasPendingScores ? "Your scores need to sync before starting a new shoot."
-                    : "Continue scoring your current round."}
-                </p>
-              </div>
-              <Button
-                variant="outline"
-                size="3"
-                className="min-h-11!"
-                onClick={async () => {
-                  const local = pendingShoot?.local ?? await getLocalShoot(resumeShootId, currentUser.id).catch(() => undefined);
-                  router.push(`/shoot/${resumeShootId}/${local?.currentStation ?? 1}`);
-                }}
-                disabled={isCreatingShoot}
-              >
-                Resume Shoot
-              </Button>
+        {activeShootId && (
+          <section className="mb-8 flex flex-wrap items-center justify-between gap-3 border-l-2 border-primary pl-4">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold">Active shoot</h2>
+              <p className="text-sm text-muted-foreground">Continue scoring your current round.</p>
             </div>
-            {needsRecovery && <ScoreRecovery shootId={pendingShoot.id} userId={currentUser.id} />}
+            <Button
+              variant="outline"
+              size="3"
+              className="min-h-11!"
+              onClick={async () => {
+                const local = await getLocalShoot(activeShootId, currentUser.id).catch(() => undefined);
+                router.push(`/shoot/${activeShootId}/${local?.currentStation ?? 1}`);
+              }}
+              disabled={isCreatingShoot}
+            >
+              Resume Shoot
+            </Button>
           </section>
         )}
 

@@ -1,18 +1,14 @@
 "use client";
 
-import { type IUser, participantView, scoreAt } from "@/models";
-import { CLUBS } from "@/clubs";
+import { type IUser, participantView, scoreAt, stationAt } from "@/models";
+import { CLUBS, getScoringFormat } from "@/clubs";
 import { Button } from "@radix-ui/themes";
 import { TreePine } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect } from "react";
 import { useLocalShoot } from "@/offline/useLocalShoot";
-import { useGetShoot } from "@/hooks/queries";
-import { useOfflineBackup, useScoringAccess } from "@/offline/useScoringAccess";
-import { useScoreSync } from "@/offline/useScoreSync";
-import { saveLocalScore, savePosition } from "@/offline/scoreQueue";
+import { useScoringAccess } from "@/offline/useScoringAccess";
 import { ExitDialog } from "./ExitDialog";
-import { ScoreRecovery } from "@/components/shared/ScoreRecovery";
 import { ParticipantSelector } from "./ParticipantSelector";
 import { ScorePanel } from "./ScorePanel";
 import { StationNavigationCard } from "./StationNavigationCard";
@@ -45,64 +41,38 @@ export function ShootPage(props: ShootPageProps) {
   const { currentUser, shootId, currentStation } = props;
   const hasAccess = useScoringAccess(currentUser.id, props.sessionExpires);
   if (!hasAccess) return <LockedShoot />;
-  return <ShootStation key={`${currentUser.id}:${shootId}:${currentStation}`} {...props} />;
+  return (
+    <ShootStation
+      key={`${currentUser.id}:${shootId}:${currentStation}`}
+      {...props}
+    />
+  );
 }
 
-function ShootStation({ currentStation: initialStation, currentUser, shootId, sessionExpires, resume }: ShootPageProps) {
+function ShootStation({
+  currentStation: initialStation,
+  currentUser,
+  shootId,
+  sessionExpires,
+  resume,
+}: ShootPageProps) {
   const router = useRouter();
-  const { data, isLoading, isError, refetch, isFetching, isFetchedAfterMount } =
-    useGetShoot(shootId, initialStation, currentUser.id);
-  const [preview, setPreview] = useState<{ currentStation: number; selectedParticipantId: string | null }>();
-
-  // Only a fresh response can open the local scorecard for editing.
-  const card = isFetchedAfterMount && !isError ? data : undefined;
-  const localId = card?.local?.id;
-  const legacy = card?.local && !card.local.syncVersion;
-  const finishedElsewhere = card?.local && card.shoot.completed;
-  const editableId = legacy || finishedElsewhere ? undefined : localId;
-  const { syncNow, error, denied, offline, waiting } = useScoreSync(
-    editableId,
+  const card = useLocalShoot(
+    shootId,
     currentUser.id,
-    card?.offline ? "restored" : "scoring",
+    initialStation,
+    resume,
+    sessionExpires,
   );
-  const canReopen = useOfflineBackup(syncNow ? localId : undefined, currentUser.id, sessionExpires, card?.revision);
-
-  const { snapshot, busy, save, error: saveError } = useLocalShoot(localId, currentUser.id, !!syncNow);
-  const local = localId && snapshot ? snapshot.local : undefined;
-  const shoot = local?.shoot ?? card?.shoot;
-  const participants = useMemo(
-    () => shoot?.participants.map(p => participantView(p, currentUser.id)) ?? [],
-    [shoot, currentUser.id],
-  );
-
-  // A direct link chooses the opening station. Offline resume uses the saved position.
-  const opening = !resume && snapshot?.commit === 0 && local && initialStation !== local.currentStation;
-  const readOnly = !editableId || !!error;
-  const position = readOnly && preview ? preview : opening ? undefined : local;
-  const currentStation = position?.currentStation ?? initialStation;
-  const isInvalidStation = !Number.isSafeInteger(currentStation) || currentStation < 1 ||
-    Boolean(shoot && currentStation > shoot.totalStations);
+  const { shoot, currentStation, invalidStation, changePosition } = card;
 
   useEffect(() => {
-    if (shoot && isInvalidStation) router.replace(`/shoot/${encodeURIComponent(shootId)}/1`);
-  }, [isInvalidStation, router, shoot, shootId]);
+    if (shoot && invalidStation)
+      router.replace(`/shoot/${encodeURIComponent(shootId)}/1`);
+  }, [invalidStation, router, shoot, shootId]);
 
-  useEffect(() => {
-    if (!opening || !localId || !syncNow || isInvalidStation || busy || saveError) return;
-    void save(() => savePosition(localId, currentUser.id, initialStation, null), "Couldn’t open this station. Reload to try again.");
-  }, [opening, localId, currentUser.id, initialStation, syncNow, isInvalidStation, busy, saveError, save]);
-
-  const previousStation = useRef<number>(undefined);
-  useEffect(() => {
-    if (!shoot || isInvalidStation || busy || (localId && !local)) return;
-    if (previousStation.current !== undefined && previousStation.current !== currentStation) {
-      window.history.replaceState(null, "", `/shoot/${shootId}/${currentStation}`);
-    }
-    previousStation.current = currentStation;
-  }, [shoot, shootId, localId, local, currentStation, isInvalidStation, busy]);
-
-  if (denied) return <LockedShoot />;
-  if (isLoading || (!isFetchedAfterMount && isFetching) || (localId && snapshot === undefined)) {
+  if (card.denied) return <LockedShoot />;
+  if (card.loading) {
     return (
       <ScorebookStatus
         title="Opening your shoot"
@@ -111,18 +81,18 @@ function ShootStation({ currentStation: initialStation, currentUser, shootId, se
     );
   }
 
-  if (isError || !shoot) {
+  if (!shoot) {
     return (
       <ScorebookStatus
         title="Unable to load shoot"
         description="Check your connection and try again."
       >
         <Button
-          disabled={isFetching}
-          onClick={() => void refetch()}
+          disabled={card.isFetching}
+          onClick={() => void card.refetch()}
           className={scorebookStyles.primaryButton}
         >
-          {isFetching ? "Trying again…" : "Try again"}
+          {card.isFetching ? "Trying again…" : "Try again"}
         </Button>
         <Button
           variant="ghost"
@@ -134,55 +104,31 @@ function ShootStation({ currentStation: initialStation, currentUser, shootId, se
       </ScorebookStatus>
     );
   }
-  if (isInvalidStation) {
+  if (invalidStation) {
     return (
       <ScorebookStatus title="Opening station" loadingLabel="Loading station" />
     );
   }
-  const selectedParticipant = participants.find(p => p.id === position?.selectedParticipantId) ?? participants[0] ?? null;
-  const currentScore = selectedParticipant ? scoreAt(selectedParticipant, currentStation) : null;
+  const participants = shoot.participants.map((p) =>
+    participantView(p, currentUser.id),
+  );
+  const selectedParticipant =
+    participants.find((p) => p.id === card.selectedParticipantId) ??
+    participants[0] ??
+    null;
+  const station = stationAt(selectedParticipant, currentStation);
   const remainingScoreCount = shoot.totalScoreSlots - shoot.scoredCount;
-  const stationCompletionCounts = Array.from({ length: shoot.totalStations }, (_, i) =>
-    participants.filter(p => scoreAt(p, i + 1) !== null).length,
+  const stationCompletionCounts = Array.from(
+    { length: shoot.totalStations },
+    (_, i) => participants.filter((p) => scoreAt(p, i + 1) !== null).length,
   );
   const participantCount = participants.length;
-  const disabled = busy || (!readOnly && (!syncNow || !local || opening));
-  const scoringDisabled = disabled || !syncNow || !local;
-  const disableExit = scoringDisabled || offline || snapshot?.pending;
-
-  async function handleSetScore(score: number | null) {
-    if (scoringDisabled || !selectedParticipant) return;
-    const saved = await save(() => saveLocalScore({
-      shootId: local.id,
-      userId: currentUser.id,
-      participantId: selectedParticipant.id,
-      roundNumber: currentStation,
-      score,
-    }), "Couldn't save on this phone. Please try again.");
-    if (saved) syncNow();
-  }
-
-  function changePosition(station: number, participantId: string | null) {
-    if (disabled) return;
-    if (readOnly) {
-      setPreview({ currentStation: station, selectedParticipantId: participantId });
-    } else if (local) {
-      void save(() => savePosition(local.id, currentUser.id, station, participantId),
-        "Couldn’t remember your position on this device.");
-    }
-  }
-
-  const reviewMessage = finishedElsewhere
-    ? "This shoot was finished elsewhere. Review your saved scores."
-    : legacy ? "Review your earlier scores before continuing." : error;
-  const warning = saveError || reviewMessage ||
-    (snapshot === null && "Couldn’t check your scores. Finish and exit are disabled.");
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <ScorebookHeader
         rightSlot={
-          <OptionsDropdown shoot={shoot} disableExit={disableExit} />
+          <OptionsDropdown shoot={shoot} disableExit={!card.canFinish} />
         }
       />
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-5 px-5 pt-6 pb-28 sm:px-8 sm:pt-8">
@@ -214,60 +160,56 @@ function ShootStation({ currentStation: initialStation, currentUser, shootId, se
         </div>
         <ParticipantSelector
           currentStation={currentStation}
-          disabled={disabled}
-          onSelect={id => changePosition(currentStation, id)}
+          disabled={!card.canNavigate}
+          onSelect={(id) => changePosition(currentStation, id)}
           participants={participants}
           selectedParticipantId={selectedParticipant?.id ?? null}
         />
 
-        {waiting && <p role="status" className="text-center text-sm">Waiting for scoring in another tab…</p>}
-        {!localId && (
-          <p role="status" className="text-center text-sm text-muted-foreground">
-            {shoot.completed || shoot.createdBy !== currentUser.id
-              ? "This scorecard is read-only."
-              : "Scoring unavailable. This online copy may be missing unsynced scores."}
+        {card.status && (
+          <p role="status" className="text-center text-sm">
+            {card.status}
           </p>
         )}
-        {warning && <p role="alert" className="text-center text-sm text-red-800">{warning}</p>}
-        {localId && snapshot?.pending && reviewMessage && (
-          <ScoreRecovery shootId={localId} userId={currentUser.id} />
-        )}
-        {offline && !canReopen && (
-          <p role="status" className="text-center text-sm">Keep this page open while offline.</p>
+        {card.warning && (
+          <p role="alert" className="text-center text-sm text-red-800">
+            {card.warning}
+          </p>
         )}
 
-        <div>
-          <ScorePanel
-            currentScore={currentScore}
-            disabled={scoringDisabled}
-            onClear={() => handleSetScore(null)}
-            onSetScore={handleSetScore}
-            selectedParticipantUser={selectedParticipant}
-            clubId={shoot.clubId}
-          />
-        </div>
+        <ScorePanel
+          scoringFormat={getScoringFormat(shoot)}
+          station={station}
+          disabled={!card.canScore}
+          onSetScore={(score, arrowNumber) => {
+            if (selectedParticipant)
+              void card.setScore(selectedParticipant.id, score, arrowNumber);
+          }}
+        />
 
         {currentStation === shoot.totalStations && (
           <div className="justify-center flex flex-col mx-4 my-2">
             {remainingScoreCount > 0 && (
               <p className="text-xs text-red-700 mb-2 text-center">
-                You have {remainingScoreCount} scores left to track. Are
-                you sure you want to finish the shoot?
+                You have {remainingScoreCount} scores left to track. Are you
+                sure you want to finish the shoot?
               </p>
             )}
-            {offline && (
-              <p role="status" className="mb-2 text-center text-sm">Reconnect to finish your shoot.</p>
+            {card.offline && (
+              <p role="status" className="mb-2 text-center text-sm">
+                Reconnect to finish your shoot.
+              </p>
             )}
             <ExitDialog
               isShootFinished={true}
-              disableSave={disableExit}
+              disableSave={!card.canFinish}
               shoot={shoot}
               triggerComponent={
                 <Button
                   size="3"
                   className="min-h-12! bg-primary! bg-none! text-white! shadow-none!"
                   style={{ width: "100%" }}
-                  disabled={disableExit}
+                  disabled={!card.canFinish}
                 >
                   <>
                     <TreePine className="w-5 h-5 mr-1" />
@@ -282,8 +224,8 @@ function ShootStation({ currentStation: initialStation, currentUser, shootId, se
 
       <StationNavigationCard
         currentStation={currentStation}
-        disabled={disabled}
-        onStationChange={next => changePosition(next, null)}
+        disabled={!card.canNavigate}
+        onStationChange={(next) => changePosition(next, null)}
         participantCount={participantCount}
         stationCompletionCounts={stationCompletionCounts}
         totalStations={shoot.totalStations}

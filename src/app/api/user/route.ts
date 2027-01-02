@@ -1,7 +1,5 @@
 import { MAX_GUEST_NAME_LENGTH } from "@/lib/participantDisplay";
-import { deleteUserAccount } from "@/server/deleteUserAccount";
-import { updateUserName } from "@/server/users";
-import { auth } from "@/lib/auth";
+import { auth, data, deletionUserId } from "@/server/backend";
 import { NextResponse } from "next/server";
 
 const unauthorized = () =>
@@ -29,6 +27,7 @@ export const POST = async (request: Request) => {
   }
 
   try {
+    const { updateUserName } = await data();
     return NextResponse.json(await updateUserName(session.user.id, name));
   } catch {
     console.error("Error updating username");
@@ -37,16 +36,17 @@ export const POST = async (request: Request) => {
 };
 
 export const DELETE = async (request: Request) => {
-  const session = await auth();
-  if (!session?.user?.id) return unauthorized();
+  const userId = await deletionUserId();
+  if (!userId) return unauthorized();
 
   const body = await request.json().catch(() => null);
-  if (body?.userId !== session.user.id) {
+  if (body?.userId !== userId) {
     return NextResponse.json({ error: "Confirm the current account before deleting it" }, { status: 409 });
   }
 
   try {
-    const result = await deleteUserAccount(session.user.id);
+    const { deleteUserAccount } = await data();
+    const result = await deleteUserAccount(userId);
     return NextResponse.json(result, { status: 200 });
   } catch {
     console.error("Error deleting account");

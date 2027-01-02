@@ -1,8 +1,10 @@
-import { localDb } from "./storage";
-import { checkOtherShoots, getLocalShoot, ScoreQueueError, withShootLock } from "./scoreQueue";
+import { isEditableCard, localDb } from "./storage";
+import { getLocalShoot, ScoreQueueError } from "./scoreQueue";
 
-const key = "archery.offline";
-const revocationKey = "archery.offlineRevoked";
+import { firebaseDemo } from "@/lib/runtimeConfig";
+
+const key = firebaseDemo ? "archery.demo.offline" : "archery.offline";
+const revocationKey = key + "Revoked";
 const shootKey = (id: string) => `${revocationKey}:${id.toLowerCase()}`;
 
 export function offlineRevision(shootId: string) {
@@ -28,7 +30,7 @@ export function offlineGrant(): Grant | null {
 export function forgetOfflineShoot(shootId?: string) {
   try {
     if (!shootId || offlineGrant()?.shootId === shootId.toLowerCase()) localStorage.removeItem(key);
-    // Invalidate shortcuts that are still downloading the shell in any tab.
+    // Invalidate shortcuts that are still downloading the shell.
     localStorage.setItem(shootId ? shootKey(shootId) : revocationKey, crypto.randomUUID());
   } catch {
     // Browsers that block local storage cannot open an offline card.
@@ -37,39 +39,30 @@ export function forgetOfflineShoot(shootId?: string) {
 
 export async function rememberShoot(grant: Grant, revision: string | null, signal: AbortSignal) {
   const { shootId, userId } = grant;
-  const save = async () => {
-    const card = await getLocalShoot(shootId, userId);
-    if (!card?.syncVersion || card.shoot.completed || card.shoot.createdBy !== userId ||
-        !(Date.parse(grant.expires) > Date.now())) {
-      throw new ScoreQueueError("Reopen the shoot online to enable offline scoring.");
-    }
-    await checkOtherShoots(shootId, userId);
-    signal.throwIfAborted();
-    if (!revision || revision !== offlineRevision(shootId)) throw new ScoreQueueError("Sign in again before enabling offline scoring.");
-    localStorage.setItem(key, JSON.stringify({ ...grant, revision }));
-  };
-
-  // Don't move the offline shortcut away from a scorer still open in another tab.
-  await navigator.locks.request(key, async () => {
-    const previous = offlineGrant();
-    if (previous && previous.shootId !== shootId) return withShootLock(previous.shootId, save);
-    return save();
-  });
+  const card = await getLocalShoot(shootId, userId);
+  signal.throwIfAborted();
+  if (!isEditableCard(card, userId) || !(Date.parse(grant.expires) > Date.now())) {
+    throw new ScoreQueueError("Reopen the shoot online to enable offline scoring.");
+  }
+  if (!revision || revision !== offlineRevision(shootId)) throw new ScoreQueueError("Sign in again before enabling offline scoring.");
+  localStorage.setItem(key, JSON.stringify({ ...grant, revision }));
 }
 
 export async function restoreOfflineShoot(shootId: string, userId: string) {
   const grant = offlineGrant();
   if (grant?.shootId !== shootId || grant.userId !== userId) return;
   const card = await getLocalShoot(shootId, userId);
-  if (card?.syncVersion === 1 && card.shoot.createdBy === userId && !card.shoot.completed &&
-      offlineGrant()?.shootId === shootId) return card;
+  if (isEditableCard(card, userId) && offlineGrant()?.shootId === shootId) return card;
 }
 
-export async function clearFinishedShoot(shootId: string) {
+export async function clearFinishedShoot(shootId: string, userId?: string) {
   const id = shootId.toLowerCase();
   forgetOfflineShoot(id);
   const { shoots, pendingScores } = localDb;
-  await localDb.transaction("rw", shoots, pendingScores, async () => {
-    if (!await pendingScores.get({ shootId: id })) await shoots.delete(id);
+  return localDb.transaction("rw", shoots, pendingScores, async () => {
+    if (await pendingScores.get({ shootId: id })) {
+      return userId ? getLocalShoot(id, userId) : undefined;
+    }
+    await shoots.delete(id);
   });
 }

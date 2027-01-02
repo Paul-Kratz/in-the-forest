@@ -1,6 +1,5 @@
 import { SummaryPage } from "@/components/summary/SummaryPage";
-import { getShootWithAccess } from "@/server/getShoot";
-import { auth } from "@/lib/auth";
+import { auth, data } from "@/server/backend";
 import { redirect } from "next/navigation";
 
 export default async function Summary({
@@ -12,6 +11,7 @@ export default async function Summary({
   const userId = (await auth())?.user?.id;
   if (!shootId || !userId) redirect("/");
 
+  const { getShootWithAccess } = await data();
   const shoot = await getShootWithAccess({ shootId, userId });
   if (typeof shoot === "string") redirect("/");
 

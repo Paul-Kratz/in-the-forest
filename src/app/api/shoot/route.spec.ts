@@ -2,9 +2,19 @@ const mockAuth = jest.fn();
 const mockCreateNewShoot = jest.fn();
 const mockUpdateShoot = jest.fn();
 const mockDeleteShoot = jest.fn();
+let mockFirebaseEnabled = false;
 
+jest.mock("@/db/client", () => ({}));
 jest.mock("@/lib/auth", () => ({
   auth: mockAuth,
+}));
+jest.mock("@/lib/runtimeConfig", () => ({
+  get firebaseEnabled() { return mockFirebaseEnabled; },
+}));
+jest.mock("@/server/firebase/session", () => ({ auth: mockAuth }));
+jest.mock("@/server/firebase/data", () => ({
+  updateShoot: mockUpdateShoot,
+  deleteShoot: mockDeleteShoot,
 }));
 
 jest.mock("@/server/createNewShoot", () => ({
@@ -33,9 +43,15 @@ describe("/api/shoot", () => {
     pegColor: "red",
   };
   const validParticipantId = "507f1f77bcf86cd799439012";
+  const expectedScores = {
+    "507f1f77bcf86cd799439013": {
+      participantId: validParticipantId, roundNumber: 1, score: null, scoredAt: null,
+    },
+  };
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockFirebaseEnabled = false;
   });
 
   describe("POST", () => {
@@ -351,6 +367,40 @@ describe("/api/shoot", () => {
 
       expect(response.status).toBe(409);
     });
+
+    it.each([undefined, null, [], "invalid"])(
+      "requires a score map to finish a Firebase shoot with expectedScores %j",
+      async (scoreSnapshot) => {
+        mockFirebaseEnabled = true;
+        mockAuth.mockResolvedValue({ user: { id: "session-user" } });
+
+        const response = await PATCH(new Request("http://localhost:3000/api/shoot", {
+          method: "PATCH",
+          body: JSON.stringify({
+            shootId: validShootId, completed: true, expectedVersion: 3, expectedScores: scoreSnapshot,
+          }),
+        }) as never);
+
+        expect(response.status).toBe(400);
+        expect(mockUpdateShoot).not.toHaveBeenCalled();
+      },
+    );
+
+    it("passes the finish score snapshot to Firebase and reports a conflict", async () => {
+      mockFirebaseEnabled = true;
+      mockAuth.mockResolvedValue({ user: { id: "session-user" } });
+      mockUpdateShoot.mockResolvedValue("conflict");
+
+      const response = await PATCH(new Request("http://localhost:3000/api/shoot", {
+        method: "PATCH",
+        body: JSON.stringify({ shootId: validShootId, completed: true, expectedVersion: 3, expectedScores }),
+      }) as never);
+
+      expect(mockUpdateShoot).toHaveBeenCalledWith({
+        shootId: validShootId, userId: "session-user", completed: true, expectedVersion: 3, expectedScores,
+      });
+      expect(response.status).toBe(409);
+    });
   });
 
   describe("DELETE", () => {
@@ -433,6 +483,22 @@ describe("/api/shoot", () => {
         { method: "DELETE" },
       ) as never);
 
+      expect(response.status).toBe(409);
+    });
+
+    it("passes the deletion score snapshot to Firebase and reports a conflict", async () => {
+      mockFirebaseEnabled = true;
+      mockAuth.mockResolvedValue({ user: { id: "session-user" } });
+      mockDeleteShoot.mockResolvedValue("conflict");
+
+      const response = await DELETE(new Request(
+        `http://localhost:3000/api/shoot?shootId=${validShootId}&expectedVersion=3`,
+        { method: "DELETE", body: JSON.stringify({ expectedScores }) },
+      ) as never);
+
+      expect(mockDeleteShoot).toHaveBeenCalledWith({
+        shootId: validShootId, userId: "session-user", expectedVersion: 3, expectedScores,
+      });
       expect(response.status).toBe(409);
     });
   });

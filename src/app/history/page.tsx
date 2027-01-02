@@ -1,5 +1,5 @@
 import { HistoryPage } from "@/components/history/HistoryPage";
-import { auth } from "@/lib/auth";
+import { auth } from "@/server/backend";
 
 export default async function History() {
   const session = await auth();

@@ -1,3 +1,5 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "@/lib/queryClient";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NavDrawer } from "./NavDrawer";
 import { Theme } from "@radix-ui/themes";
@@ -38,10 +40,7 @@ jest.mock("js-cookie", () => ({
   default: { remove: (...args: unknown[]) => mockCookiesRemove(...args) },
 }));
 jest.mock("@/hooks/queries", () => ({
-  useDeleteAccount: () => ({
-    mutateAsync: mockDeleteAccount,
-    isPending: false,
-  }),
+  useDeleteAccount: jest.requireActual("@/hooks/queries").useDeleteAccount,
   useUpdateUsername: () => ({
     mutateAsync: mockUpdateUsername,
     isPending: false,
@@ -49,7 +48,10 @@ jest.mock("@/hooks/queries", () => ({
 }));
 jest.mock("dexie-react-hooks", () => ({ useLiveQuery: () => mockPendingCount }));
 jest.mock("@/offline/storage", () => ({ localDb: { pendingScores: { where: () => ({ equals: () => ({ count: () => mockPendingRead() }) }) } } }));
-jest.mock("@/offline/scoreQueue", () => ({ ScoreQueueError: class ScoreQueueError extends Error {}, withOwnerLock: jest.fn(async (_userId: string, run: () => Promise<unknown>) => run()) }));
+jest.mock("@/offline/scoreQueue", () => ({
+  ScoreQueueError: class ScoreQueueError extends Error {},
+  hasPendingScores: async () => (await mockPendingRead()) > 0,
+}));
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -58,14 +60,13 @@ beforeEach(() => {
   mockPendingCount = 0;
   mockPendingRead = async () => mockPendingCount;
   mockSignOut.mockResolvedValue(undefined);
-  mockDeleteAccount.mockResolvedValue(undefined);
+  queryClient.clear();
+  global.fetch = mockDeleteAccount.mockResolvedValue(new Response("{}"));
 });
 
 const renderDrawer = () =>
   render(
-    <Theme>
-      <NavDrawer />
-    </Theme>,
+    <QueryClientProvider client={queryClient}><Theme><NavDrawer /></Theme></QueryClientProvider>,
   );
 
 const openDrawer = () => {
@@ -174,8 +175,27 @@ it("blocks account deletion when scores arrive after the dialog opens", async ()
   mockPendingRead = async () => 1;
   fireEvent.change(screen.getByPlaceholderText("Paul"), { target: { value: "Paul" } });
   fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Sync or recover your saved scores");
+  expect(await screen.findByRole("alert")).toHaveTextContent("unsynced scores on this device");
   expect(mockDeleteAccount).not.toHaveBeenCalled();
+});
+
+it("keeps account deletion pending and disables cancellation while checking local scores", async () => {
+  let finishPendingCheck!: (count: number) => void;
+  mockPendingRead = () => new Promise(resolve => { finishPendingCheck = resolve; });
+  renderDrawer();
+  openDrawer();
+  fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+  fireEvent.change(screen.getByPlaceholderText("Paul"), { target: { value: "Paul" } });
+  fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+
+  await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled());
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.getByText("Delete your account?")).toBeInTheDocument();
+  expect(mockDeleteAccount).not.toHaveBeenCalled();
+  finishPendingCheck(0);
+  await waitFor(() => expect(mockDeleteAccount).toHaveBeenCalledWith("/api/user", expect.objectContaining({
+    method: "DELETE", body: JSON.stringify({ userId: "user-1" }),
+  })));
 });
 
 it("prevents account deletion while local scores are pending", () => {
@@ -183,7 +203,7 @@ it("prevents account deletion while local scores are pending", () => {
   renderDrawer();
   openDrawer();
   expect(screen.getByRole("button", { name: "Delete account" })).toBeDisabled();
-  expect(screen.getByRole("status")).toHaveTextContent("Sync or recover");
+  expect(screen.getByRole("status")).toHaveTextContent("unsynced scores on this device");
 });
 
 it("requires typing the user's name before account deletion", async () => {
@@ -198,7 +218,9 @@ it("requires typing the user's name before account deletion", async () => {
   fireEvent.change(input, { target: { value: "paul" } });
   expect(confirmButton).toBeEnabled();
   fireEvent.click(confirmButton);
-  await waitFor(() => expect(mockDeleteAccount).toHaveBeenCalledWith("user-1"));
+  await waitFor(() => expect(mockDeleteAccount).toHaveBeenCalledWith("/api/user", expect.objectContaining({
+    method: "DELETE", body: JSON.stringify({ userId: "user-1" }),
+  })));
   await waitFor(() =>
     expect(mockSignOut).toHaveBeenCalledWith({ redirectTo: "/login" }),
   );

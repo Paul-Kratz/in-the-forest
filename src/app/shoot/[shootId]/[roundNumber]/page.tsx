@@ -1,5 +1,6 @@
+import { redirect } from "next/navigation";
 import { ShootPage } from "@/components/shoot/ShootPage";
-import { auth } from "@/lib/auth";
+import { auth } from "@/server/backend";
 import { IUser } from "@/models";
 
 type ShootSessionProps = {
@@ -19,6 +20,7 @@ export default async function ShootSession({ params }: ShootSessionProps) {
     : 0;
 
   const authData = await auth();
+  if (!authData?.user?.id) redirect("/login");
 
   return (
     <ShootPage

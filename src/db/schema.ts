@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
   index,
@@ -12,9 +11,10 @@ import {
   unique,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
+import { IScoringFormat, IScoringFormatRules } from "@/models";
+import { newId } from "../lib/newId";
 
-// Routes and saved links use the same 24 hexadecimal characters as Mongo ObjectIds.
-export const newId = () => randomBytes(12).toString("hex");
+export { newId };
 const id = () => text("id").primaryKey().$defaultFn(newId);
 const instant = (name: string) =>
   timestamp(name, { withTimezone: true, precision: 3 });
@@ -92,6 +92,7 @@ export type StoredParticipant = {
   scores: {
     id: string;
     roundNumber: number;
+    arrows?: (number | null)[];
     score: number | null;
     scoredAt: string | null;
   }[];
@@ -114,6 +115,14 @@ export const shoots = pgTable(
     createdAt: instant("created_at").notNull().defaultNow(),
     updatedAt: instant("updated_at").notNull().defaultNow(),
     completedAt: instant("completed_at"),
+    scoringFormat: jsonb("scoringFormat").$type<IScoringFormat>(),
   },
   (t) => [index().on(t.createdBy, t.createdAt)],
 );
+
+export const scoringFormats = pgTable("scoring_formats", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  organization: text("organization"),
+  rules: jsonb("rules").$type<IScoringFormatRules>().notNull(),
+});

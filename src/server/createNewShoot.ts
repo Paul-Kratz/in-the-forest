@@ -1,71 +1,15 @@
 import { CLUBS, getClubPegColors } from "@/clubs";
-import { newId, shoots, users } from "@/db/schema";
+import { scoringFormats, shoots, users } from "@/db/schema";
 import { formatResponse } from "./formatResponse";
 import {
-  participantPegColor,
-  ShootValidationError,
+  buildShootRoster,
+  prepareParticipants,
+  validateRegisteredParticipants,
 } from "./shootParticipantInput";
-import {
-  getRegisteredParticipantDisplayName,
-  MAX_GUEST_NAME_LENGTH,
-  normalizeParticipantName,
-} from "@/lib/participantDisplay";
 import { db } from "@/db/client";
 import type { IShoot, ShootParticipantInput } from "@/models";
-import { asc, inArray } from "drizzle-orm";
+import { asc, inArray, eq } from "drizzle-orm";
 import { toParticipant, toShoot } from "./shootData";
-
-function prepareParticipants(
-  creatorId: string,
-  participants: ShootParticipantInput[],
-  pegColors: string[],
-) {
-  // A repeated member keeps their original position and latest peg.
-  const members = new Map<string, string>();
-  const guests: {
-    guestName: string;
-    guestNameNormalized: string;
-    pegColor: string;
-  }[] = [];
-
-  for (const input of participants) {
-    const userId = typeof input.userId === "string" ? input.userId.trim() : "";
-    const guestName =
-      typeof input.guestName === "string" ? input.guestName.trim() : "";
-    if (Boolean(userId) === Boolean(guestName)) {
-      throw new ShootValidationError(
-        "Participants must have exactly one identity",
-      );
-    }
-    const pegColor = participantPegColor(input.pegColor, pegColors);
-    if (!pegColor) {
-      throw new ShootValidationError(
-        "Participant peg colors are not supported by the selected club",
-      );
-    }
-    if (userId) {
-      members.set(userId.toLowerCase(), pegColor);
-    } else {
-      guests.push({
-        guestName,
-        guestNameNormalized: normalizeParticipantName(guestName),
-        pegColor,
-      });
-    }
-  }
-
-  if (!members.has(creatorId)) members.set(creatorId, pegColors[0]);
-  if (guests.some((g) => g.guestName.length > MAX_GUEST_NAME_LENGTH)) {
-    throw new ShootValidationError(
-      `Guest names must be ${MAX_GUEST_NAME_LENGTH} characters or fewer`,
-    );
-  }
-  const guestNames = new Set(guests.map((g) => g.guestNameNormalized));
-  if (guestNames.size !== guests.length) {
-    throw new ShootValidationError("Guest names must be unique");
-  }
-  return { members, guests, guestNames };
-}
 
 export const createNewShoot = async ({
   userId,
@@ -82,13 +26,21 @@ export const createNewShoot = async ({
     throw new Error("Invalid clubId");
   }
 
-  const { members, guests, guestNames } = prepareParticipants(
+  const participantsToAdd = prepareParticipants(
     userId,
     participants,
     getClubPegColors(clubData),
   );
 
+  const { members, guestNames } = participantsToAdd;
+
   return db.transaction(async (tx) => {
+    // Fetch clubs scoring format and save it to the shoot
+    const [scoringFormat] = await tx
+      .select()
+      .from(scoringFormats)
+      .where(eq(scoringFormats.id, clubData.formatId));
+
     const registeredUsers = await tx
       .select({ id: users.id, name: users.name, email: users.email })
       .from(users)
@@ -96,62 +48,25 @@ export const createNewShoot = async ({
       .orderBy(asc(users.id))
       .for("key share");
 
-    if (registeredUsers.length !== members.size) {
-      throw new ShootValidationError(
-        "One or more participant userIds do not exist",
-      );
-    }
-
-    for (const user of registeredUsers) {
-      const label = getRegisteredParticipantDisplayName(
-        user,
-        user.id === userId,
-      );
-      if (guestNames.has(normalizeParticipantName(label))) {
-        throw new ShootValidationError(
-          "Guest names cannot match selected registered participant names",
-        );
-      }
-    }
+    validateRegisteredParticipants(userId, registeredUsers, members.size, guestNames);
 
     const now = new Date();
-    const ids = new Set<string>();
-    function cardId() {
-      const id = newId();
-      if (ids.has(id)) throw new Error("Duplicate scorecard ID");
-      ids.add(id);
-      return id;
-    }
-
-    const roster = [
-      ...Array.from(members, ([userId, pegColor]) => ({
-        userId,
-        guestName: null,
-        guestNameNormalized: null,
-        pegColor,
-      })),
-      ...guests.map((guest) => ({ userId: null, ...guest })),
-    ].map((participant) => ({
-      ...participant,
-      id: cardId(),
-      joinedAt: now.toISOString(),
-      scores: Array.from({ length: clubData.totalStations }, (_, index) => ({
-        id: cardId(),
-        roundNumber: index + 1,
-        score: null,
-        scoredAt: null,
-      })),
-    }));
+    const roster = buildShootRoster(
+      participantsToAdd,
+      scoringFormat.rules.defaultTargets,
+      now.toISOString(),
+    );
 
     const [shoot] = await tx
       .insert(shoots)
       .values({
         createdBy: userId,
         clubId,
-        totalStations: clubData.totalStations,
+        totalStations: scoringFormat.rules.defaultTargets,
         participants: roster,
         createdAt: now,
         updatedAt: now,
+        scoringFormat,
       })
       .returning();
 

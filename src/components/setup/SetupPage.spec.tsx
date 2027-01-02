@@ -1,19 +1,13 @@
 import { renderPage } from "@/testFixtures/renderPage";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import Cookies from "js-cookie";
-import { useScoreSync } from "@/offline/useScoreSync";
 import { SetupPage } from "./SetupPage";
 
 const mockPush = jest.fn();
-let mockPendingShoot: { id: string; local?: { currentStation: number; syncVersion?: 1 } } | null = null;
 
-jest.mock("dexie-react-hooks", () => ({ useLiveQuery: () => mockPendingShoot }));
-jest.mock("@/offline/storage", () => ({ localDb: { pendingScores: { where: () => ({ equals: () => ({ count: async () => mockPendingShoot ? 1 : 0 }) }) } } }));
-jest.mock("@/offline/scoreQueue", () => ({ getLocalShoot: jest.fn(async () => undefined) }));
-jest.mock("@/components/shared/ScoreRecovery", () => ({ ScoreRecovery: ({ shootId }: { shootId: string }) => <button>Recover {shootId}</button> }));
+const mockGetLocalShoot = jest.fn();
+jest.mock("@/offline/scoreQueue", () => ({ getLocalShoot: (...args: unknown[]) => mockGetLocalShoot(...args) }));
 jest.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { id: "user-1" }, expires: "2099-01-01" } }) }));
-jest.mock("@/offline/useScoringAccess", () => ({ useScoringAccess: () => true }));
-jest.mock("@/offline/useScoreSync", () => ({ useScoreSync: jest.fn(() => ({})) }));
 
 jest.mock("@/fonts/oswald", () => ({
   oswald: { className: "font-oswald" },
@@ -68,7 +62,7 @@ const chooseOption = (label: string, option: string) => {
 describe("SetupPage", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockPendingShoot = null;
+    mockGetLocalShoot.mockResolvedValue(undefined);
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ id: "shoot-123" }),
@@ -77,6 +71,7 @@ describe("SetupPage", () => {
 
   it("creates a shoot with a registered archer and navigates with the client router", async () => {
     renderPage(<SetupPage users={mockUsers} currentUser={mockCurrentUser} />);
+    expect(screen.getByText("18 stations")).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Add archer by name"), {
       target: { value: "Bob" },
@@ -217,15 +212,13 @@ describe("SetupPage", () => {
     expect(Cookies.set).not.toHaveBeenCalled();
   });
 
-  it("shows one normal resume action for pending scores and blocks new shoots", async () => {
-    mockPendingShoot = { id: "shoot-pending", local: { currentStation: 3, syncVersion: 1 } };
+  it("resumes the active shoot at the saved station and still allows starting another", async () => {
+    mockGetLocalShoot.mockResolvedValueOnce({ currentStation: 3 });
     renderPage(<SetupPage activeShootId="shoot-active" users={mockUsers} currentUser={mockCurrentUser} />);
-    expect(useScoreSync).toHaveBeenCalledWith("shoot-pending", mockCurrentUser.id, "background");
-    expect(screen.getAllByRole("button", { name: "Resume Shoot" })).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: /Recover/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Start Shoot" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Resume Shoot" }));
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/shoot/shoot-pending/3"));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/shoot/shoot-active/3"));
+    fireEvent.click(screen.getByRole("button", { name: "Start Shoot" }));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/shoot/shoot-123/1"));
   });
 
   it("includes guest names when creating a shoot", async () => {

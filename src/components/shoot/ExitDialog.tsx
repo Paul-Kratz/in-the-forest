@@ -6,7 +6,8 @@ import { Button, Dialog, TextArea } from "@radix-ui/themes";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import Cookies from "js-cookie";
-import { ACTIVE_SHOOT_COOKIE } from "@/lib/runtimeConfig";
+import { ACTIVE_SHOOT_COOKIE, firebaseEnabled } from "@/lib/runtimeConfig";
+import { scoreRows } from "@/offline/scoreRows";
 import { CLUBS } from "@/clubs";
 import { ForestLoader } from "@/components/shared/ForestLoader";
 import { X } from "lucide-react";
@@ -71,6 +72,7 @@ export const ExitDialog = ({
       await mutateAsync({
         shootId: shoot.id,
         expectedVersion: shoot.__v,
+        ...(firebaseEnabled && isShootFinished && { expectedScores: scoreRows(shoot) }),
         ...(notesDraft !== undefined && { notes: notesDraft }),
         completed: isShootFinished,
       });

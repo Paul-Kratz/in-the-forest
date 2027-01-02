@@ -1,5 +1,7 @@
 import Dexie, { type EntityTable } from "dexie";
-import type { IShoot } from "@/models";
+import type { IShoot, ScoreEdit } from "@/models";
+import type { CardScore } from "@/server/firebase/card";
+import { firebaseDemo } from "@/lib/runtimeConfig";
 
 export interface LocalShoot {
   id: string;
@@ -11,16 +13,20 @@ export interface LocalShoot {
   syncVersion?: 1;
 }
 
-export interface PendingScore {
+export function isEditableCard(card: LocalShoot | undefined, userId: string): card is LocalShoot {
+  return card?.syncVersion === 1 && card.userId === userId &&
+    card.shoot.createdBy === userId && !card.shoot.completed;
+}
+
+export interface PendingScore extends ScoreEdit {
   id?: number;
   mutationId: string;
   userId: string;
   shootId: string;
-  participantId: string;
-  roundNumber: number;
-  score: number | null;
-  createdAt: number;
+  // Older clients saved the version on the edit before sending it.
   expectedVersion?: number;
+  // Absent on edits queued before the Firebase handoff.
+  firestore?: { id: string; before: CardScore; after: CardScore };
 }
 
 export function createLocalDb(name: string) {
@@ -36,4 +42,4 @@ export function createLocalDb(name: string) {
   return db;
 }
 
-export const localDb = createLocalDb("ArcheryDB");
+export const localDb = createLocalDb(firebaseDemo ? "ArcheryDemo" : "ArcheryDB");

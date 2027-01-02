@@ -6,7 +6,7 @@ it.each(["/login", "/login/check-email"])("permits the exact auth page %s", path
 it.each(["/", "/history", "/login/private", "/login/check-email/private", "/login-other"])("keeps %s private", path => {
   expect(isPublicAuthPath(path)).toBe(false);
 });
-it.each([undefined, "https://other.example/", "//other.example/", "/login", "/login?callbackUrl=/history", "/api/auth/signin", "javascript:alert(1)"])("rejects unsafe or looping callback %s", value => {
+it.each([undefined, "https://other.example/", "//other.example/", "https://score.example//other.example/", "/login", "/login?callbackUrl=/history", "/api/auth/signin", "javascript:alert(1)"])("rejects unsafe or looping callback %s", value => {
   expect(safeCallbackPath(value, "https://score.example")).toBe("/");
 });
 it.each(["/history?year=2026#shoot-1", "https://score.example/history?year=2026#shoot-1"])("preserves a local destination %s", value => {

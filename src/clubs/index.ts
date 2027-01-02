@@ -1,4 +1,5 @@
-import { ClubData } from "@/models";
+import type { ClubData, IShoot } from "@/models";
+import { formats } from "@/lib/scoringFormats";
 import { carrowmoreArcheryClub } from "./carrowmore";
 import { marbleArchersClub } from "./marbleArchers";
 
@@ -36,3 +37,11 @@ export const CLUBS: Record<string, ClubData> = {
   carrowmore: carrowmoreArcheryClub,
   marbleArchers: marbleArchersClub,
 };
+
+// Cards saved before scoring formats were introduced only have a club ID.
+export function getScoringFormat(
+  shoot: Pick<IShoot, "clubId" | "scoringFormat">,
+) {
+  if (shoot.scoringFormat) return shoot.scoringFormat;
+  return formats.find(format => format.id === CLUBS[shoot.clubId]?.formatId);
+}

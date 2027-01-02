@@ -2,7 +2,7 @@
 
 import { getPegColorHex, getPegColorLabel } from "@/clubs";
 import { useShootContext } from "./ShootContext";
-import { scoreAt, type ShootParticipant } from "@/models";
+import { stationAt, type ShootParticipant } from "@/models";
 
 type ParticipantSelectorProps = {
   currentStation: number;
@@ -31,7 +31,8 @@ export function ParticipantSelector({
     <section aria-label="Archers">
       <div className="grid grid-cols-2 gap-2 min-[380px]:grid-cols-3">
         {participants.map((participant) => {
-          const score = scoreAt(participant, currentStation);
+          const station = stationAt(participant, currentStation);
+          const entered = station?.arrows?.filter(points => points !== null).length;
           const selected = participant.id === selectedParticipant.id;
           return (
             <button
@@ -62,13 +63,15 @@ export function ParticipantSelector({
               </span>
               <span className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
                 <span className="inline-flex items-center gap-1">
-                  {score !== null ? (
+                  {station?.score != null ? (
                     <span>
                       Score{" "}
                       <span className="font-semibold tabular-nums">
-                        {score}
+                        {station.score}
                       </span>
                     </span>
+                  ) : entered ? (
+                    <span>{entered} of {station?.arrows?.length} arrows</span>
                   ) : (
                     <span aria-label="No score yet">—</span>
                   )}

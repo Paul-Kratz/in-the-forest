@@ -26,9 +26,10 @@ beforeEach(async () => {
 afterAll(() => db.delete());
 
 it("retries the same request after a lost response and stops when empty", async () => {
+  const pending = await db.pendingScores.toArray();
   const send = jest.fn(confirm).mockRejectedValueOnce(new Error("Response lost"));
   await expect(syncNextScore(db, shootId, userId, send)).rejects.toThrow("Response lost");
-  expect(await db.pendingScores.toArray()).toMatchObject([{ ...edit, expectedVersion: 0 }]);
+  expect(await db.pendingScores.toArray()).toEqual(pending);
   expect(await syncNextScore(db, shootId, userId, send)).toBe(true);
   expect(await syncNextScore(db, shootId, userId, send)).toBe(false);
   expect(send).toHaveBeenCalledTimes(2);
@@ -37,6 +38,21 @@ it("retries the same request after a lost response and stops when empty", async 
     shootId, participantId: edit.participantId, roundNumber: 1, score: 20,
     mutationId: "first", createdAt: 1000, expectedVersion: 0,
   });
+});
+
+it("leaves a late receipt for the next screen to retry after navigation", async () => {
+  const pending = await db.pendingScores.toArray();
+  const controller = new AbortController();
+  const send = jest.fn(async (request: ScoreRequest) => {
+    controller.abort();
+    return confirm(request);
+  });
+  await expect(syncNextScore(db, shootId, userId, send, controller.signal)).rejects.toThrow();
+  expect(await db.pendingScores.toArray()).toEqual(pending);
+  expect((await db.shoots.get(shootId))?.shoot.__v).toBe(0);
+  await syncNextScore(db, shootId, userId, send);
+  expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+  expect(await db.pendingScores.count()).toBe(0);
 });
 
 it("preserves a correction made during the send and uses the next version for it", async () => {
@@ -85,6 +101,14 @@ it.each([-1, 0.5, Number.NaN])("keeps scores on the device when the saved revisi
   await expect(syncNextScore(db, shootId, userId, send)).rejects.toThrow("Score version conflict");
   expect(send).not.toHaveBeenCalled();
   expect(await db.pendingScores.count()).toBe(1);
+});
+
+it("keeps an older queued edit if its saved version disagrees with the card", async () => {
+  await db.pendingScores.where("shootId").equals(shootId).modify({ expectedVersion: 1 });
+  const send = jest.fn(confirm);
+  await expect(syncNextScore(db, shootId, userId, send)).rejects.toThrow("Score version conflict");
+  expect(send).not.toHaveBeenCalled();
+  expect(await db.pendingScores.toArray()).toMatchObject([{ ...edit, expectedVersion: 1 }]);
 });
 
 it("resumes a previously saved request using the card revision", async () => {

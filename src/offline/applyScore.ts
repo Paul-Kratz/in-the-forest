@@ -1,12 +1,5 @@
-import { getParticipantStats, getShootStats } from "@/lib/scoreStats";
-import type { IShoot } from "@/models";
-
-export interface ScoreEdit {
-  participantId: string;
-  roundNumber: number;
-  score: number | null;
-  createdAt: number;
-}
+import { getParticipantStats, getShootStats, scoreStation } from "@/lib/scoreStats";
+import type { IShoot, ScoreEdit } from "@/models";
 
 export function applyScore(shoot: IShoot, edit: ScoreEdit): IShoot {
   const participant = shoot.participants.find(
@@ -19,11 +12,16 @@ export function applyScore(shoot: IShoot, edit: ScoreEdit): IShoot {
   );
   if (index === -1) return shoot;
 
+  const result = scoreStation(
+    participant.scores[index], shoot.scoringFormat?.rules, edit.score, edit.arrowNumber,
+  );
+  if (!result) return shoot;
+
   const scores = [...participant.scores];
   scores[index] = {
     ...scores[index],
-    score: edit.score,
-    scoredAt: edit.score === null ? null : new Date(edit.createdAt),
+    ...result,
+    scoredAt: result.score === null ? null : new Date(edit.createdAt),
   };
 
   const updated = { ...participant, scores, ...getParticipantStats(scores) };

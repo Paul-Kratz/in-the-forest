@@ -2,7 +2,8 @@ import NextAuth, { type NextAuthConfig } from "next-auth";
 import type { NextRequest } from "next/server";
 import type { Session } from "next-auth";
 import Resend from "next-auth/providers/resend";
-import { createAuthAdapter } from "./authAdapter";
+import { DrizzleAdapter } from "@auth/drizzle-adapter";
+import { users, accounts, sessions, verificationTokens } from "@/db/schema";
 import { db } from "@/db/client";
 import { canSendSignInLink } from "./email/signInLimit";
 import { sendSignInEmail } from "@/lib/email/sendSignInEmail";
@@ -11,7 +12,7 @@ jest.mock("next-auth", () => ({ __esModule: true, default: jest.fn(() => ({})) }
 jest.mock("next-auth/providers/google", () => ({ __esModule: true, default: jest.fn() }));
 jest.mock("next-auth/providers/resend", () => ({ __esModule: true, default: jest.fn() }));
 jest.mock("./email/signInLimit", () => ({ canSendSignInLink: jest.fn(), linkLifetimeSeconds: 86400 }));
-jest.mock("./authAdapter", () => ({ createAuthAdapter: jest.fn(() => ({})) }));
+jest.mock("@auth/drizzle-adapter", () => ({ DrizzleAdapter: jest.fn(() => ({})) }));
 jest.mock("@/db/client", () => ({ db: {} }));
 
 import "./auth";
@@ -19,8 +20,13 @@ import "./auth";
 const config = jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig;
 
 it("uses the PostgreSQL adapter with database sessions", () => {
-  expect(createAuthAdapter).toHaveBeenCalledWith(db);
-  expect(config.adapter).toBe(jest.mocked(createAuthAdapter).mock.results[0].value);
+  expect(DrizzleAdapter).toHaveBeenCalledWith(db, {
+    usersTable: users,
+    accountsTable: accounts,
+    sessionsTable: sessions,
+    verificationTokensTable: verificationTokens,
+  });
+  expect(config.adapter).toBe(jest.mocked(DrizzleAdapter).mock.results[0].value);
   expect(config.session?.strategy).toBe("database");
 });
 

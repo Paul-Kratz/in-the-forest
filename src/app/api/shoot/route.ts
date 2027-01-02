@@ -1,12 +1,10 @@
-import { createNewShoot } from "@/server/createNewShoot";
-import { deleteShoot } from "@/server/deleteShoot";
 import { isValidObjectId } from "@/lib/isValidObjectId";
+import { firebaseEnabled } from "@/lib/runtimeConfig";
 import {
   ShootValidationError,
   isShootParticipantInput,
 } from "@/server/shootParticipantInput";
-import { updateShoot } from "@/server/updateShoot";
-import { auth } from "@/lib/auth";
+import { auth, data } from "@/server/backend";
 import { NextRequest, NextResponse } from "next/server";
 import { CLUBS, getClubPegColors } from "@/clubs";
 
@@ -45,6 +43,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const { createNewShoot } = await data();
     const shoot = await createNewShoot({
       userId: currentUserId,
       participants,
@@ -70,7 +69,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => null);
-    const { shootId, notes, completed, expectedVersion } = body ?? {};
+    const { shootId, notes, completed, expectedVersion, expectedScores } = body ?? {};
 
     if (!shootId) {
       return NextResponse.json(
@@ -95,12 +94,19 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Invalid notes or completed" }, { status: 400 });
     }
 
+    const requireScoreSnapshot = firebaseEnabled && completed === true;
+    if (requireScoreSnapshot && (!expectedScores || typeof expectedScores !== "object" || Array.isArray(expectedScores))) {
+      return NextResponse.json({ error: "Invalid expectedScores" }, { status: 400 });
+    }
+
+    const { updateShoot } = await data();
     const result = await updateShoot({
       shootId,
       userId: session.user.id,
       notes,
       completed,
       expectedVersion,
+      ...(requireScoreSnapshot ? { expectedScores } : {}),
     });
 
     if (result === "conflict") {
@@ -118,7 +124,10 @@ export async function PATCH(request: NextRequest) {
       { message: "Shoot updated successfully" },
       { status: 200 },
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof ShootValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     console.error("Error updating shoot");
     return NextResponse.json(
       {
@@ -157,10 +166,13 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: "Invalid expectedVersion" }, { status: 400 });
     }
 
+    const body = firebaseEnabled ? await request.json().catch(() => null) : null;
+    const { deleteShoot } = await data();
     const result = await deleteShoot({
       shootId,
       userId: session.user.id,
       expectedVersion,
+      ...(firebaseEnabled ? { expectedScores: body?.expectedScores } : {}),
     });
 
     if (result === "conflict") {

@@ -2,7 +2,7 @@ import type { EmailConfig } from "next-auth/providers";
 import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { sendSignInEmail } from "./sendSignInEmail";
+import { sendSignInEmail, sendLinkWithResend } from "./sendSignInEmail";
 import { SIGN_IN_ICON_CID, signInEmail } from "./signInEmail";
 
 jest.mock("node:fs/promises", () => ({ readFile: jest.fn() }));
@@ -31,6 +31,15 @@ beforeEach(() => {
 });
 afterAll(() => { global.fetch = originalFetch; });
 
+it("keeps the Firebase action link in the branded email without guessing its expiry", async () => {
+  mockFetch.mockResolvedValue({ ok: true });
+  const url = "https://demo.example/verify?mode=signIn&oobCode=fixture";
+  await sendLinkWithResend(params.identifier, url, undefined, params.provider);
+  const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+  expect(body.text).toContain(url);
+  expect(body.html).toContain("mode=signIn&amp;oobCode=fixture");
+  expect(body.text).not.toContain("expires on");
+});
 it("sends the generated HTML and plain text using the existing sender and recipient", async () => {
   mockFetch.mockResolvedValue({ ok: true });
   await sendSignInEmail(params);

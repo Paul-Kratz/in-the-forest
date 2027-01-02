@@ -88,6 +88,17 @@ const chartData: IShootChartData[] = [
 ];
 
 describe("ShootsLineChart", () => {
+  it("keeps station 24 available for older Carrowmore rounds", () => {
+    const older = {
+      ...chartData[0], id: "wa", totalStations: 24,
+      participant: { ...chartData[0].participant, scores: [{ id: "last", roundNumber: 24, score: 21 }] },
+    };
+    render(<Theme><ShootsLineChart data={[older, chartData[0]]} /></Theme>);
+    fireEvent.click(screen.getByRole("button", { name: "Show station 24 trend" }));
+    const station = screen.getAllByTestId("line-chart")[1];
+    expect(JSON.parse(station.dataset.rows!)).toMatchObject([{ score: 21 }, { score: null }]);
+  });
+
   it("counts a miss, skips missing scores and finds stations by number in stored order", () => {
     const data = [
       chartData[0],

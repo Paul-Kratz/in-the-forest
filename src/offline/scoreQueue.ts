@@ -1,56 +1,25 @@
-import { localDb, type LocalShoot, type PendingScore } from "./storage";
+import { isEditableCard, localDb, type LocalShoot, type PendingScore } from "./storage";
 import { applyScore } from "./applyScore";
-import { scoreAt, type IParticipant } from "@/models";
+import { scoreAt, stationAt, type IParticipant, type ScoreEdit } from "@/models";
+import { firebaseEnabled } from "@/lib/runtimeConfig";
+import { scoreRow } from "./scoreRows";
 
-type LocalScoreInput = Pick<
-  PendingScore,
-  "shootId" | "userId" | "participantId" | "roundNumber" | "score"
->;
+type LocalScoreInput = Omit<ScoreEdit, "createdAt"> & {
+  shootId: string;
+  userId: string;
+};
 
 export class ScoreQueueError extends Error {}
-export class ScoringBusy extends ScoreQueueError {}
 
-export function withOwnerLock<T>(
-  userId: string,
-  run: () => Promise<T>,
-  signal?: AbortSignal,
-) {
-  return withLock(`archery-owner:${userId}`, run, signal);
+export async function hasLegacyScores(shootId: string) {
+  return firebaseEnabled && !!await localDb.pendingScores.where({ shootId }).filter(edit => !edit.firestore).first();
 }
 
-export function withShootLock<T>(
-  shootId: string,
-  run: () => Promise<T>,
-  signal?: AbortSignal,
-) {
-  return withLock(`archery-score:${shootId.toLowerCase()}`, run, signal);
+export function hasPendingScores(scope: { shootId: string } | { userId: string }) {
+  const { pendingScores } = localDb;
+  // An explicit read waits for a score write that started in the same turn.
+  return localDb.transaction("r", pendingScores, async () => Boolean(await pendingScores.get(scope)));
 }
-
-async function withLock<T>(
-  name: string,
-  run: () => Promise<T>,
-  signal?: AbortSignal,
-) {
-  if (!navigator.locks) {
-    throw new ScoreQueueError(
-      "Open this shoot in a browser that supports Web Locks.",
-    );
-  }
-  return navigator.locks.request(
-    name,
-    signal ? { signal } : { ifAvailable: true },
-    (lock) => {
-      if (!lock)
-        throw new ScoringBusy(
-          "Scoring is open in another tab. Close it and reload.",
-        );
-      return run();
-    },
-  );
-}
-
-export const hasPendingScores = async (shootId: string) =>
-  Boolean(await localDb.pendingScores.get({ shootId: shootId.toLowerCase() }));
 
 export const saveLocalShoot = (shoot: LocalShoot): Promise<LocalShoot> => {
   const { shoots, pendingScores } = localDb;
@@ -66,12 +35,12 @@ export const saveLocalShoot = (shoot: LocalShoot): Promise<LocalShoot> => {
       return existing;
     }
 
-    if (await hasPendingScores(shoot.id)) {
+    if (await hasPendingScores({ shootId: shoot.id })) {
       if (!existing) throw new Error("Missing local scorecard.");
       return existing;
     }
 
-    // A GET in a second tab must not change the active scorer's position.
+    // Preserve the scorer's position when refreshing the card.
     if (existing && existing.currentStation <= shoot.shoot.totalStations) {
       shoot = {
         ...shoot,
@@ -97,24 +66,13 @@ export function savePosition(
   selectedParticipantId: string | null,
 ) {
   return localDb.transaction("rw", localDb.shoots, async () => {
-    const card = await getLocalShoot(shootId, userId);
-    if (!card || card.shoot.completed || card.shoot.createdBy !== userId)
-      throw new Error("Missing card");
+    const card = await localDb.shoots.get(shootId);
+    if (!isEditableCard(card, userId)) throw new Error("Missing card");
     await localDb.shoots.update(shootId, {
       currentStation,
       selectedParticipantId,
     });
   });
-}
-
-export async function checkOtherShoots(shootId: string, userId: string) {
-  const other = await localDb.pendingScores
-    .where("userId")
-    .equals(userId)
-    .and((edit) => edit.shootId !== shootId)
-    .first();
-  if (other)
-    throw new ScoreQueueError("Sync the other shoot on this device first.");
 }
 
 function nextArcherId(
@@ -123,7 +81,7 @@ function nextArcherId(
   station: number,
 ) {
   const current = participants.findIndex((p) => p.id === currentId);
-  for (let offset = 1; offset < participants.length; offset++) {
+  for (let offset = 0; offset < participants.length; offset++) {
     const next = participants[(current + offset) % participants.length];
     if (scoreAt(next, station) === null) return next.id;
   }
@@ -132,49 +90,39 @@ function nextArcherId(
 
 export function saveLocalScore(input: LocalScoreInput) {
   const { shoots, pendingScores } = localDb;
-  const { userId, participantId, roundNumber, score } = input;
-  const shootId = input.shootId.toLowerCase();
-
-  if (score !== null && !Number.isFinite(score)) {
-    throw new Error("Invalid score.");
-  }
-
-  const edit = {
-    shootId,
-    userId,
-    participantId,
-    roundNumber,
-    score,
-    mutationId: crypto.randomUUID(),
+  const edit: PendingScore = {
+    ...input,
+    shootId: input.shootId.toLowerCase(),
     createdAt: Date.now(),
+    mutationId: crypto.randomUUID(),
   };
+  const { shootId, userId, participantId, roundNumber, score } = edit;
+  if (score !== null && !Number.isFinite(score)) throw new Error("Invalid score.");
 
   return localDb.transaction("rw", shoots, pendingScores, async () => {
-    const local = await getLocalShoot(shootId, userId);
+    const local = await shoots.get(shootId);
+    if (!isEditableCard(local, userId)) throw new Error("No active shoot available for this user.");
 
-    if (
-      local?.syncVersion !== 1 ||
-      local.shoot.createdBy !== userId ||
-      local.shoot.completed
-    ) {
-      throw new Error("No active shoot available for this user.");
-    }
-
-    await checkOtherShoots(shootId, userId);
     const shoot = applyScore(local.shoot, edit);
 
     if (shoot === local.shoot) {
       throw new Error("Unknown participant or station.");
     }
 
+    if (firebaseEnabled) {
+      if (await hasLegacyScores(shootId)) throw new ScoreQueueError("Waiting for earlier scores to sync.");
+      const station = (card: typeof shoot) => stationAt(card.participants.find(p => p.id === participantId), roundNumber);
+      const before = station(local.shoot);
+      const after = station(shoot);
+      if (!before?.id || !after || !shoot.scoringFormat) throw new ScoreQueueError("Reopen this shoot online.");
+      edit.firestore = { id: before.id, before: scoreRow(participantId, before), after: scoreRow(participantId, after) };
+    }
+
     await shoots.put({
       ...local,
       shoot,
       currentStation: roundNumber,
-      selectedParticipantId:
-        score === null
-          ? participantId
-          : nextArcherId(shoot.participants, participantId, roundNumber),
+      selectedParticipantId: nextArcherId(shoot.participants, participantId, roundNumber),
     });
     await pendingScores.add(edit);
   });

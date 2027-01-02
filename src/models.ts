@@ -2,10 +2,46 @@ import { getRegisteredParticipantDisplayName } from "@/lib/participantDisplay";
 import { isParticipantUser } from "@/lib/shootScoreVisibility";
 
 type DateLike = Date | string | null | undefined;
+export interface IScoringZone {
+  id: string;
+  label: string;
+  points: number;
+  isHit: boolean;
+  color?: string;
+  isTiebreaker?: boolean;
+}
+
+export interface IScoringArrow {
+  label?: string;
+  zones: IScoringZone[];
+}
+
+export interface IScoringFormatRules {
+  defaultTargets: number;
+  stopOnFirstHit: boolean;
+  tiebreakerLabel?: string;
+  arrows: IScoringArrow[];
+}
+
+export interface IScoringFormat {
+  id: string;
+  name: string;
+  organization: string | null;
+  rules: IScoringFormatRules;
+}
+
+export interface ScoreEdit {
+  participantId: string;
+  roundNumber: number;
+  arrowNumber?: number;
+  score: number | null;
+  createdAt: number;
+}
 
 export interface IScore {
   id?: string;
   roundNumber: number;
+  arrows?: (number | null)[];
   score: number | null;
   scoredAt?: DateLike;
 }
@@ -46,6 +82,7 @@ export interface IShoot {
   scoredCount: number;
   totalScoreSlots: number;
   participants: IParticipant[];
+  scoringFormat?: IScoringFormat | null;
 }
 
 export function participantView(
@@ -75,27 +112,26 @@ export function participantView(
 
 export type ShootParticipant = ReturnType<typeof participantView>;
 
-export function scoreAt(
-  participant: Pick<IParticipant, "scores">,
+export function stationAt(
+  participant: Pick<IParticipant, "scores"> | null | undefined,
   station: number,
 ) {
-  return (
-    participant.scores.find((row) => row.roundNumber === station)?.score ?? null
-  );
+  return participant?.scores.find(row => row.roundNumber === station);
+}
+
+export function scoreAt(participant: Pick<IParticipant, "scores">, station: number) {
+  return stationAt(participant, station)?.score ?? null;
+}
+
+export function hasTotalOnly(station?: IScore) {
+  return station?.score != null && !station.arrows;
 }
 
 export type ClubData = {
   name: string;
   totalStations: number;
   pegColors: string[];
-  scoringRows: readonly {
-    label: string;
-    peg?: string;
-    scores: readonly {
-      score: number;
-      result: string;
-    }[];
-  }[];
+  formatId: string;
 };
 
 export interface IUser {
