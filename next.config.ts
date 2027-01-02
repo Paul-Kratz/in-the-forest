@@ -16,7 +16,9 @@ if (firebaseEnabled && !firebaseDemo) {
 }
 
 const nextConfig: NextConfig = {
-  ...(firebaseEnabled && { distDir: firebaseDemo ? ".next-firebase" : ".next-firebase-live" }),
+  ...(firebaseEnabled && process.env.VERCEL !== "1" && {
+    distDir: firebaseDemo ? ".next-firebase" : ".next-firebase-live",
+  }),
   // Keep the development launcher from covering mobile navigation controls.
   devIndicators: false,
   outputFileTracingIncludes: {
